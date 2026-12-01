@@ -142,10 +142,10 @@ from educelab.globus import login, endpoints, get_endpoint
 print(endpoints())
 
 # Look up a single endpoint by name
-ep = get_endpoint('lab-server')
+ep = get_endpoint("lab-server")
 
 # Log in and obtain a globus_sdk.TransferClient
-tc = login([ep['uuid']])
+tc = login([ep["uuid"]])
 ```
 
 See the [full API documentation](https://educelab-globus.readthedocs.io) for
