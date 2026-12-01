@@ -3,6 +3,7 @@ import json as _json
 import logging
 import string
 import sys
+import tomllib
 import uuid as _uuid
 from functools import lru_cache
 from pathlib import Path
@@ -27,14 +28,6 @@ def has_config() -> bool:
 
 def _parse_toml():
     """Parse the config file. Raises ConfigError if it isn't valid TOML."""
-    logger = logging.getLogger('educelab.globus')
-    if sys.version_info >= (3, 11):
-        logger.debug('config backend: tomllib')
-        import tomllib
-    else:
-        logger.debug('config backend: tomli')
-        import tomli as tomllib
-
     with _cfg_path.open('rb') as f:
         try:
             return tomllib.load(f)

@@ -4,20 +4,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
+Both pip and uv work. Don't introduce anything that requires uv.
+
 ```bash
-python -m pip install -e '.[dev]'   # install (a local venv/ exists)
-pytest -v                           # full suite (what CI runs)
+python -m pip install -e . --group dev   # install (pip 25.1+; a local venv/ exists)
+pytest                              # full suite
 pytest tests/test_plan.py::TestBuildPlan -v   # single class/test
+ruff check . && ruff format .       # lint and format
 python tests/gen_filter_golden.py   # regenerate filter goldens (needs rclone)
 python -m build                     # sdist + wheel
 ```
 
-Docs are Sphinx under `docs/` (built by Read the Docs). There is no linter config.
-CI (`.github/workflows/test.yml`) runs plain `pytest` on Ubuntu, macOS and Windows with Python 3.10–3.12, so keep path handling portable. `publish.yml` publishes to PyPI on a `v*` tag. The version lives in `setup.cfg`.
+Docs are Sphinx under `docs/` (built by Read the Docs).
+CI (`.github/workflows/test.yml`) runs `ruff check` and `ruff format --check`, then `pytest` on Ubuntu, macOS and Windows with Python 3.11–3.14, so keep path handling portable. It uses pip, not uv. When changing supported Python versions, update the matrix, `requires-python` and the classifiers together. `publish.yml` publishes to PyPI on a `v*` tag.
+
+All packaging metadata lives in `pyproject.toml` (PEP 621, setuptools); there is no `setup.cfg` or `requirements.txt`. The version is set there and read back as `__version__` via `importlib.metadata`. Runtime dependencies go in `[project] dependencies`, dev tools in `[dependency-groups] dev`. The package ships a `py.typed` marker.
 
 ## Architecture
 
-A namespace package `educelab.globus` (src layout, `find_namespace:`). The `el-globus` console script (`cli.py`, also `python -m educelab.globus`) dispatches to subcommands. Each subcommand is a pair of module functions, an optional `add_arguments(parser)` and a `run(args, parser)`, registered by name in `cli.py`'s `_COMMANDS`. The old `el-globus-config`/`-login`/`-cp` scripts remain in `setup.cfg` as deprecated wrappers until 1.3.0: each module's `main()` calls `_cli.run_legacy()`, which warns and then runs the same `run()`. The exception is `el-globus-config`, whose old list/`--edit` behavior lives in `config.py`'s `_add_legacy_arguments`/`_run_legacy_config`. New subcommands should only be added to `el-globus`.
+A namespace package `educelab.globus` (src layout; `src/educelab/` must stay empty, with no `__init__.py`). The `el-globus` console script (`cli.py`, also `python -m educelab.globus`) dispatches to subcommands. Each subcommand is a pair of module functions, an optional `add_arguments(parser)` and a `run(args, parser)`, registered by name in `cli.py`'s `_COMMANDS`. The old `el-globus-config`/`-login`/`-cp` scripts remain in `[project.scripts]` as deprecated wrappers until 1.3.0: each module's `main()` calls `_cli.run_legacy()`, which warns and then runs the same `run()`. The exception is `el-globus-config`, whose old list/`--edit` behavior lives in `config.py`'s `_add_legacy_arguments`/`_run_legacy_config`. New subcommands should only be added to `el-globus`.
 
 - `el-globus config` (interactive editor), `el-globus config check [--fix]` and `el-globus listendpoints` → `config.py`: reads and writes `~/.globuscp/config.toml` (named endpoints, each with a `uuid` and optional `basedir`). The interactive editor uses prompt-toolkit. `_read_config()` only requires tables of strings (so the editor can open an incomplete entry); `_load_config()`, behind the public accessors, also requires a `uuid` and returns endpoints sorted. Both raise `ConfigError`, which `_cli.run_command` turns into an error message and exit 1. `_save_config()` always writes the file sorted.
 - `el-globus login` → `login.py`: a `globus_sdk` v4 `UserApp` with a JSON token store at `~/.globuscp/tokenstore.json`. `login(uuids)` returns a `TransferClient` after probing each endpoint. It handles consent and session/MFA requirements by logging in again with the extra auth params. Over SSH it falls back to a headless (no-browser) flow.
@@ -38,7 +43,7 @@ All entry points call `_cli.setup_logging()`, which configures the `educelab.glo
 
 ### Tests
 
-- `tests/conftest.py` puts `src/` on `sys.path`. `tests/filter_helpers.py` provides an in-memory `FakeTransferClient` (`operation_ls` with paging and the `filter` param, and `operation_mkdir`).
+- pytest runs with `--import-mode=importlib` against the installed package (do an editable install first). `tests/` is on `pythonpath`, so tests import helpers like `filter_helpers` directly. `tests/filter_helpers.py` provides an in-memory `FakeTransferClient` (`operation_ls` with paging and the `filter` param, and `operation_mkdir`).
 - Golden tests: `tests/data/filter_cases.json` holds a fixture tree plus rule sets. `filter_golden.json` is rclone's real output for them. To add a case, edit `filter_cases.json` and regenerate the goldens. CI doesn't need rclone.
 - The split-equivalence test (`test_plan.py`) simulates Globus running a plan (recursive expansion, basename fnmatch, pruning of directories) and asserts the resulting file set equals the pure matcher's result for every golden case.
 - Tests stub config/login with `monkeypatch` on module attributes (e.g. `config._cfg_path`, `educelab.globus.login`).

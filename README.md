@@ -24,7 +24,7 @@ systems straightforward.
 - A small Python API for use from other tools and pipelines
 
 ## Requirements
-- Python 3.10+
+- Python 3.11+
 - [`globus-sdk`](https://pypi.org/project/globus-sdk/) 4.0+
 - [`prompt-toolkit`](https://pypi.org/project/prompt-toolkit/)
 

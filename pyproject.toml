@@ -1,6 +1,60 @@
 [build-system]
-requires = [
-    "setuptools>=51",
-    "wheel"
-]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "educelab-globus"
+version = "1.2.0"
+description = "EduceLab Globus module"
+readme = "README.md"
+authors = [{ name = "Seth Parker", email = "c.seth.parker@uky.edu" }]
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = [
+    "globus-sdk>=4.0",
+    "prompt-toolkit",
+]
+
+[project.urls]
+Homepage = "https://github.com/educelab/educelab-globus"
+Documentation = "https://educelab-globus.readthedocs.io"
+Repository = "https://github.com/educelab/educelab-globus"
+Issues = "https://github.com/educelab/educelab-globus/issues"
+
+[project.scripts]
+el-globus = "educelab.globus.cli:main"
+el-globus-config = "educelab.globus.config:main"
+el-globus-login = "educelab.globus.login:main"
+el-globus-cp = "educelab.globus.cp.main:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["educelab*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
