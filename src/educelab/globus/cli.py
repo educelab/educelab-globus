@@ -3,14 +3,15 @@
 import argparse
 from importlib import import_module
 
-from educelab.globus._cli import add_log_arguments, setup_logging
+from educelab.globus._cli import add_log_arguments, run_command, setup_logging
 
 # (name, help, module, add_arguments attr or None, run attr). Modules are
 # named because the package re-exports a login() function that shadows the
 # login submodule as an attribute.
 _COMMANDS = (
-    ('config', 'Interactively add, edit or delete endpoints',
-     'educelab.globus.config', None, 'run'),
+    ('config',
+     'Interactively edit endpoints, or check the config file',
+     'educelab.globus.config', 'add_arguments', 'run'),
     ('listendpoints', 'List configured endpoints',
      'educelab.globus.config', 'add_list_arguments', 'run_list'),
     ('login', 'Log in to Globus and cache tokens for endpoints',
@@ -45,7 +46,7 @@ def main(argv=None):
     if args.verbose and args.quiet:
         parser.error('--verbose and --quiet cannot be used together')
     setup_logging(verbose=args.verbose, quiet=args.quiet)
-    args._run(args, args._parser)
+    run_command(args._run, args, args._parser)
 
 
 if __name__ == '__main__':

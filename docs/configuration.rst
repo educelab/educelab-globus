@@ -40,6 +40,11 @@ menu:
    el-globus config
 
 ``el-globus listendpoints`` lists the configured endpoints.
+``el-globus config check`` reports problems in the file, such as a missing
+``uuid`` or a misspelled key.
+
+The editor rewrites the whole file on every save, sorted by endpoint name.
+Comments and formatting are not kept.
 
 Token storage
 -------------

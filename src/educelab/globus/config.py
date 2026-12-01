@@ -1,13 +1,23 @@
+import difflib
 import json as _json
 import logging
+import string
 import sys
+import uuid as _uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Dict
 
-from educelab.globus._cli import run_legacy as _run_legacy
+from educelab.globus._cli import (add_log_arguments as _add_log_arguments,
+                                  run_legacy as _run_legacy)
 
 _cfg_path = Path.home() / '.globuscp' / 'config.toml'
+_KNOWN_KEYS = ('uuid', 'basedir')
+_BARE_KEY_CHARS = frozenset(string.ascii_letters + string.digits + '-_')
+
+
+class ConfigError(Exception):
+    """The config file can't be parsed or has an endpoint that can't be used."""
 
 
 def has_config() -> bool:
@@ -15,13 +25,9 @@ def has_config() -> bool:
     return _cfg_path.exists()
 
 
-@lru_cache(maxsize=2)
-def _load_config():
-    """Load config as a dictionary."""
+def _parse_toml():
+    """Parse the config file. Raises ConfigError if it isn't valid TOML."""
     logger = logging.getLogger('educelab.globus')
-    if not has_config():
-        return {}
-
     if sys.version_info >= (3, 11):
         logger.debug('config backend: tomllib')
         import tomllib
@@ -30,16 +36,65 @@ def _load_config():
         import tomli as tomllib
 
     with _cfg_path.open('rb') as f:
-        cfg = tomllib.load(f)
+        try:
+            return tomllib.load(f)
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f'{_cfg_path}: invalid TOML: {e}') from None
 
+
+def _structure_errors(cfg: Dict) -> List[str]:
+    """Problems that stop the file being treated as endpoint tables of strings."""
+    errors = []
+    for name, entry in cfg.items():
+        if not isinstance(entry, dict):
+            errors.append(f'{name}: not a table')
+            continue
+        for key, val in entry.items():
+            if not isinstance(val, str):
+                errors.append(f'{name}: {key} is not a string')
+    return errors
+
+
+def _entry_errors(cfg: Dict) -> List[str]:
+    """Problems that make an endpoint unusable (assumes a valid structure)."""
+    return [f'{name}: no uuid' for name, entry in cfg.items()
+            if not entry.get('uuid')]
+
+
+def _raise_errors(errors: List[str]) -> None:
+    if errors:
+        raise ConfigError(f'{_cfg_path}: ' + '; '.join(errors)
+                          + " (run 'el-globus config check' for details)")
+
+
+@lru_cache(maxsize=2)
+def _read_config() -> Dict:
+    """Load the config without checking that each endpoint has a uuid.
+
+    The editor uses this so it can open, and fix, a file with an incomplete
+    entry. Raises ConfigError if the file isn't a set of tables of strings.
+    """
+    if not has_config():
+        return {}
+    cfg = _parse_toml()
+    _raise_errors(_structure_errors(cfg))
     return cfg
 
 
+def _load_config() -> Dict:
+    """Load the config, sorted by name. Raises ConfigError for a bad entry."""
+    cfg = _read_config()
+    _raise_errors(_entry_errors(cfg))
+    return {name: cfg[name] for name in sorted(cfg)}
+
+
 def endpoints() -> Dict:
-    """Return all configured endpoints keyed by name.
+    """Return all configured endpoints keyed by name, sorted by name.
 
     Each value is a dict containing at least ``uuid`` and optionally
     ``basedir``. An empty dict is returned if no config file exists.
+    Raises :class:`ConfigError` if the file is invalid or an endpoint has
+    no ``uuid``. The other accessors below do the same.
     """
     return _load_config()
 
@@ -76,27 +131,41 @@ def get_endpoint(key: str):
 
 def _toml_key(name: str) -> str:
     """Return a TOML-safe table key: bare if possible, quoted otherwise."""
-    if all(c.isalnum() or c in '-_' for c in name):
+    if name and set(name) <= _BARE_KEY_CHARS:
         return name
-    return _json.dumps(name)
+    return _toml_str(name)
+
+
+def _toml_str(val: str) -> str:
+    """Return val as a TOML basic string."""
+    # ensure_ascii=False: TOML rejects the surrogate pairs JSON uses for
+    # characters outside the BMP. JSON leaves DEL raw, which TOML also rejects.
+    return _json.dumps(val, ensure_ascii=False).replace('\x7f', '\\u007f')
+
+
+def _entry_keys(entry: Dict) -> List[str]:
+    """An entry's keys in file order: known keys first, then the rest."""
+    known = [k for k in _KNOWN_KEYS if k in entry]
+    return known + [k for k in entry if k not in _KNOWN_KEYS]
 
 
 def _save_config(cfg: Dict) -> None:
-    """Serialize cfg back to TOML and write to disk."""
+    """Write cfg to disk as TOML, sorted by endpoint name."""
     _cfg_path.parent.mkdir(parents=True, exist_ok=True)
     lines = []
-    for name, vals in cfg.items():
+    for name in sorted(cfg):
+        vals = cfg[name]
         lines.append(f'[{_toml_key(name)}]')
-        for k, v in vals.items():
-            lines.append(f'{k} = {_json.dumps(str(v))}')
+        for k in _entry_keys(vals):
+            lines.append(f'{_toml_key(k)} = {_toml_str(str(vals[k]))}')
         lines.append('')
     _cfg_path.write_text('\n'.join(lines), encoding='utf-8')
-    _load_config.cache_clear()
+    _read_config.cache_clear()
 
 
 def _fresh_cfg() -> Dict:
     """Return a mutable deep-ish copy of the current config."""
-    return {k: dict(v) for k, v in _load_config().items()}
+    return {k: dict(v) for k, v in _read_config().items()}
 
 
 def _prompt_value(label: str, default: str = '') -> str | None:
@@ -185,7 +254,7 @@ def edit_mode() -> None:
     """Interactive CLI menu for editing the Globus endpoint config."""
     while True:
         cfg = _fresh_cfg()
-        names = list(cfg)
+        names = sorted(cfg)
 
         print('\nEndpoints')
         print('---------')
@@ -238,6 +307,127 @@ def edit_mode() -> None:
                 continue
 
         print(f'Invalid choice: {choice!r}')
+
+
+def _canonical_uuid(val: str):
+    """Return val as a canonical UUID string, or None if it isn't a UUID."""
+    try:
+        return str(_uuid.UUID(val))
+    except ValueError:
+        return None
+
+
+def _find_problems(cfg: Dict) -> List[tuple]:
+    """Check a parsed config file. Returns ``(message, fixable)`` pairs."""
+    from educelab.globus.cp.main import to_posix_path
+
+    writable = not _structure_errors(cfg)
+    problems = []
+    targets = {}
+    for name in sorted(cfg):
+        entry = cfg[name]
+        if not isinstance(entry, dict):
+            problems.append((f'{name}: not a table', False))
+            continue
+        for key, val in entry.items():
+            if key not in _KNOWN_KEYS:
+                hint = difflib.get_close_matches(key, _KNOWN_KEYS, n=1)
+                hint = f' (did you mean {hint[0]!r}?)' if hint else ''
+                problems.append((f'{name}: unknown key {key!r}{hint}', False))
+            if not isinstance(val, str):
+                problems.append((f'{name}: {key} is not a string', False))
+
+        uuid_val = entry.get('uuid')
+        canon = None
+        if uuid_val is None or uuid_val == '':
+            problems.append((f'{name}: no uuid', False))
+        elif isinstance(uuid_val, str):
+            canon = _canonical_uuid(uuid_val)
+            if canon is None:
+                problems.append((f'{name}: malformed uuid {uuid_val!r}', False))
+            elif canon != uuid_val:
+                problems.append((f'{name}: uuid {uuid_val!r} should be '
+                                 f'written {canon!r}', writable))
+
+        basedir = entry.get('basedir', '')
+        if not isinstance(basedir, str):
+            continue
+        if '\\' in basedir:
+            posix = str(to_posix_path(basedir))
+            problems.append((f'{name}: basedir {basedir!r} has backslashes; '
+                             f'copy uses {posix!r}', writable))
+            basedir = posix
+        if basedir and not basedir.startswith('/'):
+            problems.append((f'{name}: basedir {basedir!r} is not absolute',
+                             False))
+
+        if canon:
+            # Compare paths the way copy resolves them ('/x/' is '/x').
+            target = str(to_posix_path(basedir)) if basedir else ''
+            other = targets.setdefault((canon, target), name)
+            if other != name:
+                problems.append((f'{name}: same uuid and basedir as '
+                                 f'{other!r}', False))
+
+    if list(cfg) != sorted(cfg):
+        problems.append(('endpoints are not sorted by name', writable))
+    return problems
+
+
+def _fixed_config(cfg: Dict) -> Dict:
+    """Apply the fixes ``_find_problems`` marks fixable. Sorting is left to
+    ``_save_config``."""
+    from educelab.globus.cp.main import to_posix_path
+
+    fixed = {}
+    for name, entry in cfg.items():
+        entry = dict(entry)
+        canon = _canonical_uuid(entry.get('uuid', ''))
+        if canon:
+            entry['uuid'] = canon
+        if '\\' in entry.get('basedir', ''):
+            entry['basedir'] = str(to_posix_path(entry['basedir']))
+        fixed[name] = entry
+    return fixed
+
+
+def add_arguments(parser):
+    sub = parser.add_subparsers(title='commands', metavar='<command>')
+    help_text = 'Check the config file for problems'
+    check = sub.add_parser('check', help=help_text, description=help_text)
+    check.add_argument('--fix', action='store_true',
+                       help='Rewrite the file to repair what can be safely '
+                            'repaired')
+    _add_log_arguments(check, suppress_defaults=True)
+    check.set_defaults(_run=run_check, _parser=check)
+
+
+def run_check(args, parser):
+    """``el-globus config check``: report problems; exit 1 if any remain."""
+    log = logging.getLogger(__name__)
+    if not has_config():
+        log.info(f'no config file at {_cfg_path}')
+        return
+
+    cfg = _parse_toml()
+    problems = _find_problems(cfg)
+    fix = args.fix and any(fixable for _, fixable in problems)
+    if fix:
+        _save_config(_fixed_config(cfg))
+
+    for msg, fixable in problems:
+        if fixable:
+            msg += ' (fixed)' if fix else ' (--fix can repair this)'
+        print(msg)
+
+    remaining = sum(1 for _, fixable in problems if not (fix and fixable))
+    if remaining:
+        log.error(f'{remaining} problem(s) in {_cfg_path}')
+        sys.exit(1)
+    if problems:
+        log.info(f'fixed {len(problems)} problem(s) in {_cfg_path}')
+    else:
+        log.info(f'no problems in {_cfg_path}')
 
 
 def run(args, parser):
