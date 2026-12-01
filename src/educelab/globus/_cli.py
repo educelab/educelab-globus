@@ -84,11 +84,13 @@ def run_legacy(prog, hint, add_arguments, run):
 
     ``hint`` finishes the warning, e.g. "use 'el-globus copy' instead".
     """
+    # Warn before parsing so --help and usage errors also show it.
+    setup_logging()
+    logging.getLogger(__name__).warning(
+        f"'{prog}' is deprecated and will be removed in 1.3.0; {hint}")
     parser = argparse.ArgumentParser(prog=prog)
     add_arguments(parser)
     add_log_arguments(parser)
     args = parser.parse_args()
     setup_logging(verbose=args.verbose, quiet=args.quiet)
-    logging.getLogger(__name__).warning(
-        f"'{prog}' is deprecated and will be removed in 1.3.0; {hint}")
     run(args, parser)

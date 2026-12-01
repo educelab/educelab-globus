@@ -32,7 +32,8 @@ el-globus listendpoints
 
 Print the name of each configured endpoint followed by a colon, one per
 line. This is the ``endpoint:`` prefix that ``el-globus copy`` takes. If
-there's no config file, nothing is printed.
+there's no config file, nothing is printed to stdout and a note saying
+where it looked is logged to stderr.
 
 .. code-block:: shell
 

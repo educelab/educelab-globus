@@ -77,6 +77,15 @@ class TestLogFlags:
         with pytest.raises(SystemExit):
             cli.main(['config', '-v', '-q'])
 
+    @pytest.mark.parametrize('argv', [['-q', 'config', '-v'],
+                                      ['-v', 'config', '--quiet']])
+    def test_exclusive_across_levels(self, calls, capsys, argv):
+        with pytest.raises(SystemExit) as e:
+            cli.main(argv)
+        assert e.value.code == 2
+        assert calls == []
+        assert 'cannot be used together' in capsys.readouterr().err
+
 
 class TestLegacy:
     @pytest.mark.parametrize('prog, module, argv, runner, hint', [
@@ -96,6 +105,15 @@ class TestLegacy:
         err = capsys.readouterr().err
         assert f"'{prog}' is deprecated and will be removed in 1.3.0" in err
         assert hint in err
+
+    @pytest.mark.parametrize('argv', [['--help'], ['--bogus']])
+    def test_warning_shown_on_help_and_errors(self, calls, monkeypatch,
+                                              capsys, argv):
+        monkeypatch.setattr(sys, 'argv', ['el-globus-cp', *argv])
+        with pytest.raises(SystemExit):
+            cp.main()
+        assert calls == []
+        assert "'el-globus copy'" in capsys.readouterr().err
 
     def test_warning_shown_when_quiet(self, calls, monkeypatch, capsys):
         monkeypatch.setattr(sys, 'argv', ['el-globus-config', '-q'])

@@ -39,7 +39,11 @@ def build_parser():
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    # Each parser level has its own exclusive group, so check across levels.
+    if args.verbose and args.quiet:
+        parser.error('--verbose and --quiet cannot be used together')
     setup_logging(verbose=args.verbose, quiet=args.quiet)
     args._run(args, args._parser)
 
