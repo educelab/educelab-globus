@@ -31,9 +31,7 @@ def _is_remote_session():
 
 
 def _make_app(browser=True):
-    # Local-server flow can't bind a port in remote/headless sessions; force
-    # command-line flow so SDK-triggered re-logins (token refresh failures)
-    # also use a flow that works there.
+    # Set on the app so re-logins the SDK starts itself use the same flow
     if browser and _is_remote_session():
         browser = False
     flow = 'local-server' if browser else 'command-line'
@@ -70,18 +68,14 @@ def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
                 success = ignore_offline
                 continue
             elif err.info.consent_required:
-                # ConsentRequired (e.g. GCSv5 data_access). Add the required
-                # scopes; the next login will prompt for the new consent.
                 logger.debug(f'endpoint {uuid} requires additional scopes:'
                              f' {err.info.consent_required.required_scopes}')
                 tc.add_app_scope(err.info.consent_required.required_scopes)
                 success = False
                 need_scopes = True
             elif err.info.authorization_parameters:
-                # Endpoint requires specific session credentials (e.g. identity
-                # from a particular domain). Build auth_params so the login
-                # loop can pass them directly to app.login().
-                ap = err.info.authorization_parameters
+                # The login loop passes these to app.login()
+                ap =err.info.authorization_parameters
                 auth_params = GlobusAuthorizationParameters(
                     session_message=ap.session_message,
                     session_required_identities=ap.session_required_identities,
@@ -93,8 +87,6 @@ def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
                 success = False
                 need_scopes = True
             elif err.code and 'LoginFailed' in err.code:
-                # Endpoint rejected the identity (e.g. domain not allowed) but
-                # didn't return structured auth params. Force a plain re-login.
                 logger.warning(f'endpoint login failed: {err.message}')
                 success = False
                 need_scopes = True

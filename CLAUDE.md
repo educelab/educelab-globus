@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+python -m pip install -e '.[dev]'   # install (a local venv/ exists)
+pytest -v                           # full suite (what CI runs)
+pytest tests/test_plan.py::TestBuildPlan -v   # single class/test
+python tests/gen_filter_golden.py   # regenerate filter goldens (needs rclone)
+python -m build                     # sdist + wheel
+```
+
+Docs are Sphinx under `docs/` (built by Read the Docs). There is no linter config.
+CI (`.github/workflows/test.yml`) runs plain `pytest` on Ubuntu, macOS and Windows with Python 3.10–3.12, so keep path handling portable. `publish.yml` publishes to PyPI on a `v*` tag. The version lives in `setup.cfg`.
+
+## Architecture
+
+A namespace package `educelab.globus` (src layout, `find_namespace:`) with three console scripts, all defined in `setup.cfg`:
+
+- `el-globus-config` → `config.py`: reads and writes `~/.globuscp/config.toml` (named endpoints, each with a `uuid` and optional `basedir`). The interactive editor uses prompt-toolkit.
+- `el-globus-login` → `login.py`: a `globus_sdk` v4 `UserApp` with a JSON token store at `~/.globuscp/tokenstore.json`. `login(uuids)` returns a `TransferClient` after probing each endpoint. It handles consent and session/MFA requirements by logging in again with the extra auth params. Over SSH it falls back to a headless (no-browser) flow.
+- `el-globus-cp` → `cp/main.py`: argument parsing and wiring. It resolves `endpoint:path` against the endpoint's `basedir`, stats the source, then builds and submits one `TransferData` task and polls it for progress unless `--background` is set.
+
+All CLIs call `_cli.setup_logging()`, which configures the `educelab.globus` logger. Logs go to stderr. Dry-run output goes to stdout.
+
+### Filtering (`cp/filters.py`, `cp/plan.py`)
+
+`--filter`, `--include`, `--exclude`, their `-from` variants and `--files-from` implement **rclone filter semantics exactly** (https://rclone.org/filtering/). Any deviation must be documented in `docs/cli.rst`. Unsupported rclone flags must raise an error rather than be silently ignored.
+
+- `filters.py` compiles rclone rules into a matcher. It also does split analysis: `Filter.subtree_rules()` classifies each rule below a directory as never, always, basename-only or path-dependent.
+- `plan.py` uses a hybrid execution model. It walks the source with paged `operation_ls` (`ls_all`), going only as deep as the filter needs. Subtrees where only basename rules apply become recursive items, and those rules are sent to Globus as server-side `filter_rules`. Everything else is listed and submitted file by file. Constraints:
+  - Everything goes into one transfer task.
+  - Globus allows at most 20 filter rules, and they apply to the whole task. A subtree is delegated only if its rule list matches the first delegated subtree's.
+  - First-match-wins order must give the same result whether a rule runs on the client or on Globus.
+  - Globus creates the parents of transferred items, but `operation_mkdir` is not recursive. `mkdir_p` creates only walked directories that no item would create (so empty traversed directories still exist at the destination, unlike in rclone).
+
+### Tests
+
+- `tests/conftest.py` puts `src/` on `sys.path`. `tests/filter_helpers.py` provides an in-memory `FakeTransferClient` (`operation_ls` with paging and the `filter` param, and `operation_mkdir`).
+- Golden tests: `tests/data/filter_cases.json` holds a fixture tree plus rule sets. `filter_golden.json` is rclone's real output for them. To add a case, edit `filter_cases.json` and regenerate the goldens. CI doesn't need rclone.
+- The split-equivalence test (`test_plan.py`) simulates Globus running a plan (recursive expansion, basename fnmatch, pruning of directories) and asserts the resulting file set equals the pure matcher's result for every golden case.
+- Tests stub config/login with `monkeypatch` on module attributes (e.g. `config._cfg_path`, `educelab.globus.login`).
+
+## Globus API behavior
+
+Observed or verified Globus endpoint/API behavior (limits, error codes, what Globus does server-side) is recorded in `docs/developer/globus-behavior.md`, **not in code comments**. When code depends on a new Globus behavior, add it to that doc. Mark it *verified* with a date only if it was confirmed against real endpoints.

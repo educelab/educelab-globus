@@ -23,7 +23,7 @@ PROGRESS_EVERY = 100
 class Plan:
     items: list = field(default_factory=list)  # (src, dst, recursive)
     filter_rules: list = field(default_factory=list)  # (name, method, type)
-    # Destination dirs no item will create (Globus creates item parents)
+    # Destination dirs no item will create
     mkdirs: list = field(default_factory=list)
     ls_calls: int = 0
     dirs_listed: int = 0
@@ -98,9 +98,8 @@ def _walk(tc, endpoint_id, src_path, filt, plan, descend=None):
 def build_plan(tc, endpoint_id, src_path, dst_path, filt):
     """Walk the source directory as far as ``filt`` needs and build a Plan.
 
-    All recursive items share one set of Globus filter rules (they are
-    task-wide), so a subtree whose rules differ from the first delegated
-    subtree's is walked instead.
+    A subtree is delegated to Globus only if its filter rules match the first
+    delegated subtree's; otherwise it is walked.
     """
     for glob in filt.unpushable_globs():
         logger.warning(f'filter rule {glob!r} cannot be run by Globus; '
@@ -181,7 +180,6 @@ def mkdir_p(tc, endpoint_id, paths):
         try:
             mkdir(path)
         except globus_sdk.TransferAPIError as e:
-            # A 404 means the parent is missing, unless we know it exists
             parent = posixpath.dirname(path)
             if e.http_status != 404 or parent == path or parent in done:
                 raise
