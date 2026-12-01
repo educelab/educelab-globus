@@ -223,8 +223,6 @@ def main():
         print(format_plan(plan, limit=None if args.verbose else 20))
         return
 
-    # Globus creates the parents of transfer items; only dirs left empty by
-    # the filters need creating here
     try:
         mkdir_p(tc, dst['uuid'], plan.mkdirs)
     except globus_sdk.TransferAPIError as e:
