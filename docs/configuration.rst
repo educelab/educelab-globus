@@ -37,11 +37,13 @@ menu:
 
 .. code-block:: shell
 
-   el-globus-config --edit
+   el-globus config
+
+``el-globus listendpoints`` lists the configured endpoints.
 
 Token storage
 -------------
 
-OAuth tokens acquired by ``el-globus-login`` are cached at
+OAuth tokens acquired by ``el-globus login`` are cached at
 ``~/.globuscp/tokenstore.json`` so subsequent commands do not have to log
 in again until consents or scopes change.

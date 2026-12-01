@@ -1,38 +1,62 @@
 Command-line reference
 ======================
 
-``educelab-globus`` ships three console scripts.
+``educelab-globus`` installs a single ``el-globus`` command with four
+subcommands: ``config``, ``listendpoints``, ``login`` and ``copy``.
+Run ``el-globus <command> --help`` for a summary of a subcommand's options.
+``python -m educelab.globus`` works the same as ``el-globus``.
 
-el-globus-config
+``--verbose``/``-v`` and ``--quiet``/``-q`` may be given before or after the
+subcommand, e.g. ``el-globus -v copy ...`` or ``el-globus copy -v ...``.
+
+.. deprecated:: 1.2.0
+   The ``el-globus-config``, ``el-globus-login`` and ``el-globus-cp``
+   commands still work, with the same options, but print a deprecation
+   warning. They will be removed in 1.3.0. Use ``el-globus login`` and
+   ``el-globus copy`` instead of ``el-globus-login`` and ``el-globus-cp``.
+   Use ``el-globus listendpoints`` instead of ``el-globus-config``, and
+   ``el-globus config`` instead of ``el-globus-config --edit``.
+
+el-globus config
 ----------------
 
-Inspect and edit the endpoint configuration.
+Open the interactive editor to add, edit, rename or delete endpoints. It
+needs a terminal and exits with an error if stdin isn't one.
 
 .. code-block:: shell
 
-   el-globus-config                # print all configured endpoints
-   el-globus-config --edit         # interactive add / edit / delete menu
+   el-globus config
+
+el-globus listendpoints
+-----------------------
+
+Print the name of each configured endpoint followed by a colon, one per
+line. This is the ``endpoint:`` prefix that ``el-globus copy`` takes. If
+there's no config file, nothing is printed to stdout and a note saying
+where it looked is logged to stderr.
+
+.. code-block:: shell
+
+   el-globus listendpoints
+   el-globus listendpoints --long
 
 Options
 ~~~~~~~
 
-``--edit``, ``-e``
-    Launch the interactive configuration editor.
+``--long``
+    Also print each endpoint's UUID and basedir.
 
-``--verbose``, ``-v`` / ``--quiet``, ``-q``
-    Increase or decrease log verbosity.
-
-el-globus-login
+el-globus login
 ---------------
 
 Log into Globus and cache tokens for one or more endpoints.
 
 .. code-block:: shell
 
-   el-globus-login
-   el-globus-login --endpoints lab-server archive
-   el-globus-login --force
-   el-globus-login --no-browser     # headless / SSH-friendly flow
+   el-globus login
+   el-globus login --endpoints lab-server archive
+   el-globus login --force
+   el-globus login --no-browser     # headless / SSH-friendly flow
 
 Options
 ~~~~~~~
@@ -51,18 +75,18 @@ Options
 ``--ignore-offline``
     Treat offline endpoints as a warning rather than a hard failure.
 
-el-globus-cp
-------------
+el-globus copy
+--------------
 
 Copy a file or directory between two configured endpoints.
 
 .. code-block:: shell
 
-   el-globus-cp src-endpoint:/abs/path  dst-endpoint:/abs/path
-   el-globus-cp src-endpoint:rel/path   dst-endpoint:rel/path
-   el-globus-cp --sync-level mtime src:data/ dst:data/
-   el-globus-cp --verify src:data/ dst:data/
-   el-globus-cp --background src:data/ dst:data/
+   el-globus copy src-endpoint:/abs/path  dst-endpoint:/abs/path
+   el-globus copy src-endpoint:rel/path   dst-endpoint:rel/path
+   el-globus copy --sync-level mtime src:data/ dst:data/
+   el-globus copy --verify src:data/ dst:data/
+   el-globus copy --background src:data/ dst:data/
 
 Paths may be absolute or relative to the endpoint's configured ``basedir``.
 Missing destination directories, including parents, are created.
@@ -108,22 +132,22 @@ Options
 Filtering
 ~~~~~~~~~
 
-When the source is a directory, ``el-globus-cp`` accepts `rclone's filter
+When the source is a directory, ``el-globus copy`` accepts `rclone's filter
 flags <https://rclone.org/filtering/>`_, with the same rule syntax and
 meaning:
 
 .. code-block:: shell
 
    # skip a commonly named file everywhere
-   el-globus-cp --exclude intermediate.tar.gz src:data/ dst:data/
+   el-globus copy --exclude intermediate.tar.gz src:data/ dst:data/
 
    # copy two subdirectories, without any intermediate.tar.gz files
-   el-globus-cp --filter '- intermediate.tar.gz' \
-                --filter '+ /scan01/**' --filter '+ /scan02/**' \
-                --filter '- **' src:data/ dst:data/
+   el-globus copy --filter '- intermediate.tar.gz' \
+                  --filter '+ /scan01/**' --filter '+ /scan02/**' \
+                  --filter '- **' src:data/ dst:data/
 
    # check what would be copied first
-   el-globus-cp --dry-run-files --include '*.tif' src:data/ dst:data/
+   el-globus copy --dry-run-files --include '*.tif' src:data/ dst:data/
 
 ``--filter RULE``, ``--filter-from FILE``
     Add a ``+ glob`` (include), ``- glob`` (exclude) or ``!`` (clear) rule.
@@ -156,7 +180,7 @@ their contents instead, e.g. ``--include '/PHerc*/PGS/**'``.
 
 Basename-only rules such as ``- *.tmp`` or ``- cache/`` are passed to
 Globus and need no listing. Rules that depend on the path, like
-``+ /scan01/**``, make ``el-globus-cp`` list the source only as deep as
+``+ /scan01/**``, make ``el-globus copy`` list the source only as deep as
 needed to resolve them. A single transfer task is submitted either way.
 The log says which rules required listing; ``--dry-run`` shows the plan.
 

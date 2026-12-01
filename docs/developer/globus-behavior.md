@@ -20,7 +20,7 @@ real endpoints; record the date when adding or re-checking one.
   destination, even when filter rules exclude all of their files. The client
   side of the planner copies this behavior so results don't depend on where a
   rule ran.
-- A user can have at most 3 active tasks. `el-globus-cp` always submits a
+- A user can have at most 3 active tasks. `el-globus copy` always submits a
   single task and never splits an oversized one.
 
 ## `operation_ls`

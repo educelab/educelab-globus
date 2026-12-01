@@ -1,6 +1,6 @@
 # Rule parsing and matching are a port of rclone's fs/filter package (v1.75.2),
 # Copyright (C) 2012 by Nick Craig-Wood, used under the MIT License (see NOTICE).
-"""rclone-compatible include/exclude filtering for el-globus-cp.
+"""rclone-compatible include/exclude filtering for el-globus copy.
 
 Paths are relative to the transfer source, use ``/`` separators and have no
 leading slash. See https://rclone.org/filtering/ for the rule syntax.

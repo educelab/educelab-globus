@@ -10,7 +10,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 import globus_sdk
 
 import educelab.globus as globus
-from educelab.globus._cli import setup_logging
+from educelab.globus._cli import run_legacy
 from educelab.globus.cp.filters import (Filter, FilterError,
                                         add_filter_arguments)
 from educelab.globus.cp.plan import (Plan, build_plan, format_plan, mkdir_p,
@@ -76,8 +76,7 @@ def _print_progress(task_info):
     print(f'\r{line:<{cols}}', end='', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def add_arguments(parser):
     parser.add_argument(
         'src', metavar='endpoint:path',
         help='Source in endpoint-name:/abs/path or endpoint-name:rel/path format')
@@ -121,14 +120,9 @@ def main():
                           help='List every source file the filters include, '
                                'with a count and total size, and exit. Lists '
                                'the whole filtered source tree')
-    log_opts = parser.add_mutually_exclusive_group()
-    log_opts.add_argument('--verbose', '-v', action='store_true',
-                          help='Enable debug logging')
-    log_opts.add_argument('--quiet', '-q', action='store_true',
-                          help='Only log warnings and errors')
-    args = parser.parse_args()
 
-    setup_logging(verbose=args.verbose, quiet=args.quiet)
+
+def run(args, parser):
     logger = logging.getLogger(__name__)
 
     try:
@@ -270,7 +264,7 @@ def main():
     logger.info(f'successfully submitted transfer task: {task_id}')
 
     if args.background:
-        sys.exit()
+        return
 
     # wait for completion
     logger.info('waiting for transfer to complete...')
@@ -328,6 +322,11 @@ def main():
         logger.error(f'transfer task failed: {err_desc}')
         sys.exit(1)
     logger.info('done.')
+
+
+def main():
+    run_legacy('el-globus-cp', "use 'el-globus copy' instead", add_arguments,
+               run)
 
 
 if __name__ == "__main__":

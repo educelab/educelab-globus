@@ -1,4 +1,3 @@
-import argparse
 import json as _json
 import logging
 import sys
@@ -6,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Dict
 
-from educelab.globus._cli import setup_logging as _setup_logging
+from educelab.globus._cli import run_legacy as _run_legacy
 
 _cfg_path = Path.home() / '.globuscp' / 'config.toml'
 
@@ -241,19 +240,42 @@ def edit_mode() -> None:
         print(f'Invalid choice: {choice!r}')
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def run(args, parser):
+    """``el-globus config``: open the interactive editor."""
+    if not sys.stdin.isatty():
+        logging.getLogger(__name__).error(
+            'el-globus config is interactive and needs a terminal')
+        sys.exit(1)
+    edit_mode()
+
+
+def add_list_arguments(parser):
+    parser.add_argument('--long', action='store_true',
+                        help='Also show each endpoint\'s UUID and basedir')
+
+
+def run_list(args, parser):
+    """``el-globus listendpoints``: print endpoint names as ``name:``."""
+    if not has_config():
+        logging.getLogger(__name__).info(f'no config file at {_cfg_path}')
+        return
+    end_pts = endpoints()
+    if not args.long:
+        for name in end_pts:
+            print(f'{name}:')
+        return
+    width = max((len(name) for name in end_pts), default=0) + 1
+    for name, val in end_pts.items():
+        line = f'{name + ":":<{width}}  {val["uuid"]}  {val.get("basedir", "")}'
+        print(line.rstrip())
+
+
+def _add_legacy_arguments(parser):
     parser.add_argument('--edit', '-e', action='store_true',
                         help='Interactively edit the config')
-    log_opts = parser.add_mutually_exclusive_group()
-    log_opts.add_argument('--verbose', '-v', action='store_true',
-                          help='Enable debug logging')
-    log_opts.add_argument('--quiet', '-q', action='store_true',
-                          help='Only log warnings and errors')
-    args = parser.parse_args()
 
-    _setup_logging(verbose=args.verbose, quiet=args.quiet)
 
+def _run_legacy_config(args, parser):
     if args.edit:
         edit_mode()
         return
@@ -272,6 +294,13 @@ def main():
         print(f' - UUID: {val["uuid"]}')
         print(f' - Base directory: {val.get("basedir", "/")}')
         print()
+
+
+def main():
+    _run_legacy('el-globus-config',
+                "use 'el-globus listendpoints' to list endpoints or "
+                "'el-globus config' to edit them",
+                _add_legacy_arguments, _run_legacy_config)
 
 
 if __name__ == '__main__':
