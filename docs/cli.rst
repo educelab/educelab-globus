@@ -31,7 +31,8 @@ listed by name, and every save rewrites the config file sorted by name.
 el-globus config check
 ----------------------
 
-Check the config file and print one line per problem. Exits with status 1
+Check the config file and print one line per problem. A file that isn't
+valid TOML is instead reported as an error on stderr. Exits with status 1
 if any problem remains, and 0 otherwise (including when there is no config
 file).
 
@@ -58,9 +59,10 @@ Options
 ``--fix``
     Rewrite the file to fix the problems marked as fixable: it sorts the
     endpoints, rewrites UUIDs in standard form, and replaces a backslash
-    ``basedir`` with the path ``el-globus copy`` already uses. None of
-    these change what any command does. Like the editor, the rewrite drops
-    comments. Other problems need to be fixed by hand or with
+    ``basedir`` with the path ``el-globus copy`` already uses. Sorting and
+    the ``basedir`` rewrite don't change what any command does; the UUID
+    rewrite changes only how the UUID is written. Like the editor, the
+    rewrite drops comments. Other problems need to be fixed by hand or with
     ``el-globus config``.
 
 If an endpoint has no ``uuid``, the other commands that read the config exit

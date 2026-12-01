@@ -238,12 +238,12 @@ class TestSorted:
 class TestTomlKeyEdgeCases:
     @pytest.mark.parametrize('name', ['', 'café'])
     def test_quoted(self, name):
-        assert _toml_key(name) == _json.dumps(name)
+        assert _toml_key(name) == _json.dumps(name, ensure_ascii=False)
 
-    @pytest.mark.parametrize('name', ['', 'café'])
+    @pytest.mark.parametrize('name', ['', 'café', 'scans-\U0001F600', 'del\x7f'])
     def test_roundtrip(self, cfg_file, name):
-        _save_config({name: {'uuid': 'u'}})
-        assert _read_config() == {name: {'uuid': 'u'}}
+        _save_config({name: {'uuid': 'u', 'basedir': f'/{name}'}})
+        assert _read_config() == {name: {'uuid': 'u', 'basedir': f'/{name}'}}
 
 
 class TestValidateOnLoad:
@@ -352,6 +352,22 @@ class TestCheck:
                             f'[c]\nuuid = "{UUID_A}"\nbasedir = "/y"\n')
         assert _check(['--fix']) == 1
         assert "b: same uuid and basedir as 'a'" in capsys.readouterr().out
+
+    def test_duplicate_target_trailing_slash(self, cfg_file, capsys):
+        cfg_file.write_text(f'[a]\nuuid = "{UUID_A}"\nbasedir = "/x"\n'
+                            f'[b]\nuuid = "{UUID_A}"\nbasedir = "/x/"\n')
+        assert _check() == 1
+        assert "b: same uuid and basedir as 'a'" in capsys.readouterr().out
+
+    @pytest.mark.parametrize('entry, msgs', [
+        (f'uuid = "{UUID_A}"\nextra = 5',
+         ["ep: unknown key 'extra'", 'ep: extra is not a string']),
+        ('uuid = false', ['ep: uuid is not a string']),
+    ])
+    def test_non_string_reported_once(self, cfg_file, capsys, entry, msgs):
+        cfg_file.write_text(f'[ep]\n{entry}\n')
+        assert _check() == 1
+        assert capsys.readouterr().out.splitlines() == msgs
 
     def test_reports_fixable_without_changing(self, cfg_file, capsys):
         text = f'[b]\nuuid = "{UUID_B}"\n[a]\nuuid = "{UUID_A}"\n'

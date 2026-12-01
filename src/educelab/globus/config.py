@@ -133,7 +133,14 @@ def _toml_key(name: str) -> str:
     """Return a TOML-safe table key: bare if possible, quoted otherwise."""
     if name and set(name) <= _BARE_KEY_CHARS:
         return name
-    return _json.dumps(name)
+    return _toml_str(name)
+
+
+def _toml_str(val: str) -> str:
+    """Return val as a TOML basic string."""
+    # ensure_ascii=False: TOML rejects the surrogate pairs JSON uses for
+    # characters outside the BMP. JSON leaves DEL raw, which TOML also rejects.
+    return _json.dumps(val, ensure_ascii=False).replace('\x7f', '\\u007f')
 
 
 def _entry_keys(entry: Dict) -> List[str]:
@@ -150,7 +157,7 @@ def _save_config(cfg: Dict) -> None:
         vals = cfg[name]
         lines.append(f'[{_toml_key(name)}]')
         for k in _entry_keys(vals):
-            lines.append(f'{_toml_key(k)} = {_json.dumps(str(vals[k]))}')
+            lines.append(f'{_toml_key(k)} = {_toml_str(str(vals[k]))}')
         lines.append('')
     _cfg_path.write_text('\n'.join(lines), encoding='utf-8')
     _read_config.cache_clear()
@@ -327,12 +334,12 @@ def _find_problems(cfg: Dict) -> List[tuple]:
                 hint = difflib.get_close_matches(key, _KNOWN_KEYS, n=1)
                 hint = f' (did you mean {hint[0]!r}?)' if hint else ''
                 problems.append((f'{name}: unknown key {key!r}{hint}', False))
-            elif not isinstance(val, str):
+            if not isinstance(val, str):
                 problems.append((f'{name}: {key} is not a string', False))
 
         uuid_val = entry.get('uuid')
         canon = None
-        if not uuid_val:
+        if uuid_val is None or uuid_val == '':
             problems.append((f'{name}: no uuid', False))
         elif isinstance(uuid_val, str):
             canon = _canonical_uuid(uuid_val)
@@ -355,7 +362,9 @@ def _find_problems(cfg: Dict) -> List[tuple]:
                              False))
 
         if canon:
-            other = targets.setdefault((canon, basedir), name)
+            # Compare paths the way copy resolves them ('/x/' is '/x').
+            target = str(to_posix_path(basedir)) if basedir else ''
+            other = targets.setdefault((canon, target), name)
             if other != name:
                 problems.append((f'{name}: same uuid and basedir as '
                                  f'{other!r}', False))

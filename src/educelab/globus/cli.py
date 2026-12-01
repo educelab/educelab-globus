@@ -9,7 +9,8 @@ from educelab.globus._cli import add_log_arguments, run_command, setup_logging
 # named because the package re-exports a login() function that shadows the
 # login submodule as an attribute.
 _COMMANDS = (
-    ('config', 'Interactively add, edit or delete endpoints',
+    ('config',
+     'Interactively edit endpoints, or check the config file',
      'educelab.globus.config', 'add_arguments', 'run'),
     ('listendpoints', 'List configured endpoints',
      'educelab.globus.config', 'add_list_arguments', 'run_list'),
