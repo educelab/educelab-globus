@@ -9,7 +9,7 @@ from educelab.globus.cp import main as cp
 
 login = import_module('educelab.globus.login')
 
-_RUNNERS = [(config, 'run'), (config, 'run_list'),
+_RUNNERS = [(config, 'run'), (config, 'run_check'), (config, 'run_list'),
             (config, '_run_legacy_config'), (login, 'run'), (cp, 'run')]
 
 
@@ -31,6 +31,8 @@ def _names(calls):
 class TestDispatch:
     @pytest.mark.parametrize('argv, runner', [
         (['config'], 'educelab.globus.config.run'),
+        (['config', 'check'], 'educelab.globus.config.run_check'),
+        (['config', 'check', '--fix'], 'educelab.globus.config.run_check'),
         (['listendpoints', '--long'], 'educelab.globus.config.run_list'),
         (['login', '--force'], 'educelab.globus.login.run'),
         (['copy', 'a:x', 'b:y'], 'educelab.globus.cp.main.run'),
@@ -68,6 +70,8 @@ class TestLogFlags:
         (['config', '-v'], logging.DEBUG),
         (['-q', 'config'], logging.WARNING),
         (['config', '--quiet'], logging.WARNING),
+        (['config', 'check', '-v'], logging.DEBUG),
+        (['-q', 'config', 'check'], logging.WARNING),
     ])
     def test_level(self, calls, argv, level):
         cli.main(argv)

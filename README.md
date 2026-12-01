@@ -81,6 +81,10 @@ el-globus copy lab-server:data/experiment-01 archive:backups/2024/experiment-01
 # Interactively add, edit, or delete endpoints
 el-globus config
 
+# Check the config file for problems (--fix repairs what it safely can)
+el-globus config check
+el-globus config check --fix
+
 # List configured endpoints (--long adds UUIDs and base directories)
 el-globus listendpoints
 el-globus listendpoints --long

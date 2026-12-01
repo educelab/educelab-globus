@@ -93,4 +93,14 @@ def run_legacy(prog, hint, add_arguments, run):
     add_log_arguments(parser)
     args = parser.parse_args()
     setup_logging(verbose=args.verbose, quiet=args.quiet)
-    run(args, parser)
+    run_command(run, args, parser)
+
+
+def run_command(run, args, parser):
+    """Call a subcommand's ``run``, exiting 1 with a message on a ConfigError."""
+    from educelab.globus.config import ConfigError
+    try:
+        run(args, parser)
+    except ConfigError as e:
+        logging.getLogger('educelab.globus').error(str(e))
+        sys.exit(1)

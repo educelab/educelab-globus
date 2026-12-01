@@ -21,19 +21,59 @@ el-globus config
 ----------------
 
 Open the interactive editor to add, edit, rename or delete endpoints. It
-needs a terminal and exits with an error if stdin isn't one.
+needs a terminal and exits with an error if stdin isn't one. Endpoints are
+listed by name, and every save rewrites the config file sorted by name.
 
 .. code-block:: shell
 
    el-globus config
 
+el-globus config check
+----------------------
+
+Check the config file and print one line per problem. Exits with status 1
+if any problem remains, and 0 otherwise (including when there is no config
+file).
+
+.. code-block:: shell
+
+   el-globus config check
+   el-globus config check --fix
+
+It reports:
+
+- invalid TOML, or an entry that isn't a table of strings
+- an endpoint with no ``uuid``, or one that isn't a UUID
+- a UUID not written in the standard lowercase, hyphenated form
+- unknown keys, which are often typos such as ``base_dir``
+- a ``basedir`` with backslashes, which ``el-globus copy`` converts to a
+  POSIX path (``C:\data`` becomes ``/C/data``)
+- a ``basedir`` that isn't absolute
+- two endpoints with the same UUID and ``basedir``
+- endpoints that aren't sorted by name
+
+Options
+~~~~~~~
+
+``--fix``
+    Rewrite the file to fix the problems marked as fixable: it sorts the
+    endpoints, rewrites UUIDs in standard form, and replaces a backslash
+    ``basedir`` with the path ``el-globus copy`` already uses. None of
+    these change what any command does. Like the editor, the rewrite drops
+    comments. Other problems need to be fixed by hand or with
+    ``el-globus config``.
+
+If an endpoint has no ``uuid``, the other commands that read the config exit
+with an error naming it. ``el-globus config`` still opens, so the entry can
+be fixed there.
+
 el-globus listendpoints
 -----------------------
 
 Print the name of each configured endpoint followed by a colon, one per
-line. This is the ``endpoint:`` prefix that ``el-globus copy`` takes. If
-there's no config file, nothing is printed to stdout and a note saying
-where it looked is logged to stderr.
+line, sorted by name. This is the ``endpoint:`` prefix that
+``el-globus copy`` takes. If there's no config file, nothing is printed to
+stdout and a note saying where it looked is logged to stderr.
 
 .. code-block:: shell
 
