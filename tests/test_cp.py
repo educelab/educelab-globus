@@ -1,10 +1,8 @@
-import sys
-
 import pytest
 from pathlib import PurePosixPath
 
 import educelab.globus as globus
-from educelab.globus.cp import main as cp_main
+from educelab.globus import cli
 from educelab.globus.cp.main import to_posix_path, resolve_path, _fmt_bytes
 from filter_helpers import DST, EP, SRC, FakeTransferClient
 
@@ -114,11 +112,8 @@ def run_cp(monkeypatch):
     monkeypatch.setattr(globus, 'login', lambda uuids: tc)
 
     def run(*args, src=SRC):
-        monkeypatch.setattr(sys, 'argv', ['el-globus-cp', f'src:{src}',
-                                          f'dst:{DST}', '--background',
-                                          *args])
         try:
-            cp_main.main()
+            cli.main(['copy', f'src:{src}', f'dst:{DST}', '--background', *args])
         except SystemExit as e:
             if e.code:
                 raise

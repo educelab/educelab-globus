@@ -1,4 +1,3 @@
-import argparse
 import logging
 import os
 import sys
@@ -13,7 +12,7 @@ from globus_sdk.token_storage import JSONTokenStorage
 from prompt_toolkit import print_formatted_text as print_fmt, HTML
 
 from educelab.globus import config
-from educelab.globus._cli import setup_logging
+from educelab.globus._cli import run_legacy
 
 _APP_NAME = 'educelab-globuscp'
 _APP_NAMESPACE = 'edu.uky.educelab.globuscp'
@@ -204,8 +203,7 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
     return tc
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def add_arguments(parser):
     parser.add_argument('--endpoints', '-e', nargs='+',
                         help='List of endpoints to verify. Should be either a '
                              'recognized name in the configuration file or an '
@@ -217,14 +215,9 @@ def main():
                         help='Print the auth URL instead of opening a browser')
     parser.add_argument('--ignore-offline', action='store_true',
                         help='Offline endpoints are not a hard failure')
-    log_opts = parser.add_mutually_exclusive_group()
-    log_opts.add_argument('--verbose', '-v', action='store_true',
-                          help='Enable debug logging')
-    log_opts.add_argument('--quiet', '-q', action='store_true',
-                          help='Only log warnings and errors')
-    args = parser.parse_args()
 
-    setup_logging(verbose=args.verbose, quiet=args.quiet)
+
+def run(args, parser):
     logger = logging.getLogger(__name__)
 
     if args.endpoints is None:
@@ -257,6 +250,11 @@ def main():
         logger.error(f'Globus API error: {err.message}')
         sys.exit(1)
     logger.info('login successful')
+
+
+def main():
+    run_legacy('el-globus-login', "use 'el-globus login' instead", add_arguments,
+               run)
 
 
 if __name__ == '__main__':

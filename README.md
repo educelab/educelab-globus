@@ -57,13 +57,13 @@ on the command line and relative paths are not allowed.
 You can also use the interactive editor:
 
 ```shell
-el-globus-config --edit
+el-globus config
 ```
 
 ### 2. Log in
 
 ```shell
-el-globus-login
+el-globus login
 ```
 
 Tokens are cached in `~/.globuscp/tokenstore.json`. Subsequent commands reuse
@@ -72,56 +72,62 @@ them until they expire or an endpoint requires new consents.
 ### 3. Transfer data
 
 ```shell
-el-globus-cp lab-server:data/experiment-01 archive:backups/2024/experiment-01
+el-globus copy lab-server:data/experiment-01 archive:backups/2024/experiment-01
 ```
 
 ## CLI reference
 
 ```bash
-# List configured endpoints
-el-globus-config
-
 # Interactively add, edit, or delete endpoints
-el-globus-config --edit
+el-globus config
+
+# List configured endpoints (--long adds UUIDs and base directories)
+el-globus listendpoints
+el-globus listendpoints --long
 
 # Login to Globus and cache access tokens
-el-globus-login
+el-globus login
 
 # Login for specific endpoints only
-el-globus-login --endpoints endpoint-name-or-uuid [...]
+el-globus login --endpoints endpoint-name-or-uuid [...]
 
 # Force a new login, even if cached tokens are valid
-el-globus-login --force
+el-globus login --force
 
 # Print the auth URL instead of opening a browser (useful over SSH)
-el-globus-login --no-browser
+el-globus login --no-browser
 
 # Transfer a file or directory between two endpoints.
 # Paths may be absolute or relative to the endpoint's basedir.
-el-globus-cp src-endpoint:/path/to/source dst-endpoint:/path/to/dest
+el-globus copy src-endpoint:/path/to/source dst-endpoint:/path/to/dest
 
 # Examples
-el-globus-cp lab-server:data/experiment-01 archive:backups/2024/experiment-01
-el-globus-cp lab-server:/mnt/scratch/run42 archive:/cold/run42
+el-globus copy lab-server:data/experiment-01 archive:backups/2024/experiment-01
+el-globus copy lab-server:/mnt/scratch/run42 archive:/cold/run42
 
 # Only transfer files that have changed (other choices: exists, size, checksum)
-el-globus-cp --sync-level mtime src:data/ dst:data/
+el-globus copy --sync-level mtime src:data/ dst:data/
 
 # Enable checksum verification
-el-globus-cp --verify src:data/ dst:data/
+el-globus copy --verify src:data/ dst:data/
 
 # Background mode: exit immediately after submitting the transfer
-el-globus-cp --background src:data/ dst:data/
+el-globus copy --background src:data/ dst:data/
 
 # rclone-style filters: copy two subdirectories, skipping intermediate files
-el-globus-cp --filter '- intermediate.tar.gz' --filter '+ /scan01/**' \
-             --filter '+ /scan02/**' --filter '- **' src:data/ dst:data/
+el-globus copy --filter '- intermediate.tar.gz' --filter '+ /scan01/**' \
+               --filter '+ /scan02/**' --filter '- **' src:data/ dst:data/
 
 # Show what a filtered transfer would do without submitting it
-el-globus-cp --dry-run --exclude '*.tmp' src:data/ dst:data/
+el-globus copy --dry-run --exclude '*.tmp' src:data/ dst:data/
 ```
 
 All commands accept `--verbose`/`-v` and `--quiet`/`-q` to control log output.
+
+The older `el-globus-config`, `el-globus-login` and `el-globus-cp` commands are
+deprecated and will be removed in 1.3.0. Use `el-globus listendpoints`,
+`el-globus config` (for `el-globus-config --edit`), `el-globus login` and
+`el-globus copy` instead.
 
 ## Python API
 

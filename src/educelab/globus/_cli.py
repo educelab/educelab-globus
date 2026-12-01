@@ -1,3 +1,4 @@
+import argparse
 import logging
 import os
 import sys
@@ -61,3 +62,33 @@ def setup_logging(verbose=False, quiet=False):
     root.addHandler(handler)
     root.setLevel(level)
     root.propagate = False
+
+
+def add_log_arguments(parser, suppress_defaults=False):
+    """Add the mutually exclusive ``--verbose``/``--quiet`` flags.
+
+    With ``suppress_defaults``, the flags only set attributes when given, so a
+    subcommand's copy doesn't overwrite the same flags on the parent parser.
+    """
+    kw = {'default': argparse.SUPPRESS} if suppress_defaults else {}
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--verbose', '-v', action='store_true',
+                       help='Enable debug logging', **kw)
+    group.add_argument('--quiet', '-q', action='store_true',
+                       help='Only log warnings and errors', **kw)
+    return group
+
+
+def run_legacy(prog, hint, add_arguments, run):
+    """Run a deprecated ``el-globus-*`` script, warning users to switch.
+
+    ``hint`` finishes the warning, e.g. "use 'el-globus copy' instead".
+    """
+    parser = argparse.ArgumentParser(prog=prog)
+    add_arguments(parser)
+    add_log_arguments(parser)
+    args = parser.parse_args()
+    setup_logging(verbose=args.verbose, quiet=args.quiet)
+    logging.getLogger(__name__).warning(
+        f"'{prog}' is deprecated and will be removed in 1.3.0; {hint}")
+    run(args, parser)

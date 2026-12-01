@@ -1,4 +1,9 @@
+import io
+import sys
+
 import pytest
+
+from educelab.globus import cli
 import educelab.globus.config as config_mod
 from educelab.globus.config import (
     _toml_key, _save_config, _load_config,
@@ -143,3 +148,55 @@ class TestAccessors:
     def test_empty_config(self, cfg_file):
         assert endpoint_names() == []
         assert endpoint_uuids() == []
+
+
+# ---------------------------------------------------------------------------
+# el-globus listendpoints / config
+# ---------------------------------------------------------------------------
+
+class TestListEndpoints:
+    def test_names(self, sample_config, capsys):
+        cli.main(['listendpoints'])
+        assert capsys.readouterr().out == 'endpoint-a:\nendpoint-b:\n'
+
+    def test_long(self, sample_config, capsys):
+        cli.main(['listendpoints', '--long'])
+        assert capsys.readouterr().out.splitlines() == [
+            'endpoint-a:  aaa  /mnt/a',
+            'endpoint-b:  bbb',
+        ]
+
+    def test_long_aligns_names(self, cfg_file, capsys):
+        _save_config({'a': {'uuid': 'u1'}, 'longer': {'uuid': 'u2'}})
+        cli.main(['listendpoints', '--long'])
+        assert capsys.readouterr().out.splitlines() == [
+            'a:       u1',
+            'longer:  u2',
+        ]
+
+    def test_no_config(self, cfg_file, capsys):
+        cli.main(['listendpoints'])
+        out, err = capsys.readouterr()
+        assert out == ''
+        assert str(cfg_file) in err
+
+
+class TestConfigCommand:
+    def test_needs_terminal(self, monkeypatch, capsys):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO())
+        monkeypatch.setattr(config_mod, 'edit_mode',
+                            lambda: pytest.fail('editor opened'))
+        with pytest.raises(SystemExit) as e:
+            cli.main(['config'])
+        assert e.value.code == 1
+        assert 'needs a terminal' in capsys.readouterr().err
+
+    def test_opens_editor(self, monkeypatch):
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+        opened = []
+        monkeypatch.setattr(sys, 'stdin', Tty())
+        monkeypatch.setattr(config_mod, 'edit_mode', lambda: opened.append(1))
+        cli.main(['config'])
+        assert opened == [1]
