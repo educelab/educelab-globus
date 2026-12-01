@@ -3,23 +3,22 @@ import logging
 import os
 import sys
 
-
 _LEVEL_COLORS = {
-    logging.DEBUG: '\033[36m',     # cyan
-    logging.INFO: '',              # default
-    logging.WARNING: '\033[33m',   # yellow
-    logging.ERROR: '\033[31m',     # red
-    logging.CRITICAL: '\033[31m',  # red
+    logging.DEBUG: "\033[36m",  # cyan
+    logging.INFO: "",  # default
+    logging.WARNING: "\033[33m",  # yellow
+    logging.ERROR: "\033[31m",  # red
+    logging.CRITICAL: "\033[31m",  # red
 }
-_RESET = '\033[0m'
+_RESET = "\033[0m"
 # Width of the longest bracketed level name we render: '[warning]' = 9 chars.
 _LABEL_WIDTH = 9
 
 
 def _use_color(stream):
-    if os.environ.get('NO_COLOR'):
+    if os.environ.get("NO_COLOR"):
         return False
-    return hasattr(stream, 'isatty') and stream.isatty()
+    return hasattr(stream, "isatty") and stream.isatty()
 
 
 class _CLIFormatter(logging.Formatter):
@@ -28,15 +27,15 @@ class _CLIFormatter(logging.Formatter):
         self.color = color
 
     def format(self, record):
-        label = f'[{record.levelname.lower()}]'.ljust(_LABEL_WIDTH)
+        label = f"[{record.levelname.lower()}]".ljust(_LABEL_WIDTH)
         if self.color:
-            ansi = _LEVEL_COLORS.get(record.levelno, '')
+            ansi = _LEVEL_COLORS.get(record.levelno, "")
             if ansi:
-                label = f'{ansi}{label}{_RESET}'
+                label = f"{ansi}{label}{_RESET}"
         msg = record.getMessage()
         if record.exc_info:
-            msg = f'{msg}\n{self.formatException(record.exc_info)}'
-        return f'{label} {msg}'
+            msg = f"{msg}\n{self.formatException(record.exc_info)}"
+        return f"{label} {msg}"
 
 
 def setup_logging(verbose=False, quiet=False):
@@ -56,7 +55,7 @@ def setup_logging(verbose=False, quiet=False):
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(_CLIFormatter(color=_use_color(sys.stderr)))
 
-    root = logging.getLogger('educelab.globus')
+    root = logging.getLogger("educelab.globus")
     for h in list(root.handlers):
         root.removeHandler(h)
     root.addHandler(handler)
@@ -70,12 +69,14 @@ def add_log_arguments(parser, suppress_defaults=False):
     With ``suppress_defaults``, the flags only set attributes when given, so a
     subcommand's copy doesn't overwrite the same flags on the parent parser.
     """
-    kw = {'default': argparse.SUPPRESS} if suppress_defaults else {}
+    kw = {"default": argparse.SUPPRESS} if suppress_defaults else {}
     group = parser.add_mutually_exclusive_group()
-    group.add_argument('--verbose', '-v', action='store_true',
-                       help='Enable debug logging', **kw)
-    group.add_argument('--quiet', '-q', action='store_true',
-                       help='Only log warnings and errors', **kw)
+    group.add_argument(
+        "--verbose", "-v", action="store_true", help="Enable debug logging", **kw
+    )
+    group.add_argument(
+        "--quiet", "-q", action="store_true", help="Only log warnings and errors", **kw
+    )
     return group
 
 
@@ -87,7 +88,8 @@ def run_legacy(prog, hint, add_arguments, run):
     # Warn before parsing so --help and usage errors also show it.
     setup_logging()
     logging.getLogger(__name__).warning(
-        f"'{prog}' is deprecated and will be removed in 1.3.0; {hint}")
+        f"'{prog}' is deprecated and will be removed in 1.3.0; {hint}"
+    )
     parser = argparse.ArgumentParser(prog=prog)
     add_arguments(parser)
     add_log_arguments(parser)
@@ -99,8 +101,9 @@ def run_legacy(prog, hint, add_arguments, run):
 def run_command(run, args, parser):
     """Call a subcommand's ``run``, exiting 1 with a message on a ConfigError."""
     from educelab.globus.config import ConfigError
+
     try:
         run(args, parser)
     except ConfigError as e:
-        logging.getLogger('educelab.globus').error(str(e))
+        logging.getLogger("educelab.globus").error(str(e))
         sys.exit(1)

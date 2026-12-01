@@ -5,7 +5,9 @@
 Paths are relative to the transfer source, use ``/`` separators and have no
 leading slash. See https://rclone.org/filtering/ for the rule syntax.
 """
+
 import functools
+import itertools
 import logging
 import posixpath
 import re
@@ -22,22 +24,22 @@ class FilterError(ValueError):
 def glob_to_regex(glob):
     """Translate an rclone path glob into a regular expression string."""
     out = []
-    if glob.startswith('/'):
+    if glob.startswith("/"):
         glob = glob[1:]
-        out.append('^')
+        out.append("^")
     else:
-        out.append('(^|/)')
+        out.append("(^|/)")
 
     stars = 0
 
     def insert_stars():
         nonlocal stars
         if stars == 1:
-            out.append('[^/]*')
+            out.append("[^/]*")
         elif stars == 2:
-            out.append('.*')
+            out.append(".*")
         elif stars > 2:
-            raise FilterError(f'too many stars in {glob!r}')
+            raise FilterError(f"too many stars in {glob!r}")
         stars = 0
 
     brace_depth = 0
@@ -45,8 +47,8 @@ def glob_to_regex(glob):
     slashed = False
     in_regex = False
     in_regex_end = False
-    last = ''
-    prev = ''
+    last = ""
+    prev = ""
     for c in glob:
         last, prev = prev, c
         if slashed:
@@ -55,61 +57,61 @@ def glob_to_regex(glob):
             continue
         if in_regex_end:
             # Extra '}' after '}}' belong to the regex: keep the longest run
-            if c == '}':
-                out[-1] = '}'
-                out.append(')')
+            if c == "}":
+                out[-1] = "}"
+                out.append(")")
                 continue
             in_regex_end = False
         if in_regex:
-            if c == '}' and last == '}':
+            if c == "}" and last == "}":
                 in_regex = False
                 in_regex_end = True
-                out[-1] = ')'
+                out[-1] = ")"
             else:
                 out.append(c)
             continue
-        if c != '*':
+        if c != "*":
             insert_stars()
         if in_brackets:
-            if c == '^' and out[-1] == '[':
+            if c == "^" and out[-1] == "[":
                 # Unlike rclone, a negated class never matches '/'
-                out.append('^/')
+                out.append("^/")
                 continue
             out.append(c)
-            if c == '[':
+            if c == "[":
                 in_brackets += 1
-            elif c == ']':
+            elif c == "]":
                 in_brackets -= 1
             continue
-        if c == '\\':
+        if c == "\\":
             out.append(c)
             slashed = True
-        elif c == '*':
+        elif c == "*":
             stars += 1
-        elif c == '?':
-            out.append('[^/]')
-        elif c == '[':
+        elif c == "?":
+            out.append("[^/]")
+        elif c == "[":
             out.append(c)
             in_brackets += 1
-        elif c == ']':
+        elif c == "]":
             raise FilterError(f"mismatched ']' in glob {glob!r}")
-        elif c == '{':
-            if brace_depth > 0 and last == '{':
+        elif c == "{":
+            if brace_depth > 0 and last == "{":
                 # '{{' opens a raw regex; the first '{' already wrote its '('
                 in_regex = True
                 brace_depth -= 1
             else:
                 brace_depth += 1
-                out.append('(')
-        elif c == '}':
+                out.append("(")
+        elif c == "}":
             if brace_depth <= 0:
                 raise FilterError(f"mismatched '{{' and '}}' in glob {glob!r}")
-            out.append(')')
+            out.append(")")
             brace_depth -= 1
-        elif c == ',':
-            out.append('|' if brace_depth > 0 else c)
-        elif c in '.+()|^$':
-            out.append('\\' + c)
+        elif c == ",":
+            out.append("|" if brace_depth > 0 else c)
+        elif c in ".+()|^$":
+            out.append("\\" + c)
         else:
             out.append(c)
     insert_stars()
@@ -119,8 +121,8 @@ def glob_to_regex(glob):
         raise FilterError(f"mismatched '{{' and '}}' in glob {glob!r}")
     if in_regex:
         raise FilterError(f"mismatched '{{{{' and '}}}}' in glob {glob!r}")
-    out.append(r'\Z')
-    return ''.join(out)
+    out.append(r"\Z")
+    return "".join(out)
 
 
 def compile_glob(glob):
@@ -129,10 +131,11 @@ def compile_glob(glob):
         return re.compile(regex)
     except re.error as e:
         raise FilterError(
-            f'bad glob pattern {glob!r} (regexp {regex!r}): {e}') from None
+            f"bad glob pattern {glob!r} (regexp {regex!r}): {e}"
+        ) from None
 
 
-_TOO_HARD_RE = re.compile(r'(\{[^{}]*(\*\*|/)[^{}]*\})|\{\{|\}\}|\{[^{}]*\{')
+_TOO_HARD_RE = re.compile(r"(\{[^{}]*(\*\*|/)[^{}]*\})|\{\{|\}\}|\{[^{}]*\{")
 
 
 def glob_to_dir_globs(glob):
@@ -140,25 +143,27 @@ def glob_to_dir_globs(glob):
     for the file glob. Used to decide which directories an include must walk.
     """
     if _TOO_HARD_RE.search(glob):
-        logger.info(f"can't figure out directory filters from {glob!r}: "
-                    f'looking in all directories')
-        return ['/**']
+        logger.info(
+            f"can't figure out directory filters from {glob!r}: "
+            f"looking in all directories"
+        )
+        return ["/**"]
 
-    glob = re.sub('/{2,}', '/', glob)
+    glob = re.sub("/{2,}", "/", glob)
     out = []
     while True:
-        i = glob.rfind('/')
-        j = glob.rfind('**')
-        what = ''
+        i = glob.rfind("/")
+        j = glob.rfind("**")
+        what = ""
         if j > i:
             i = j
-            what = '**'
+            what = "**"
         if i < 0:
             if not out:
-                out.append('/**')
+                out.append("/**")
             break
         glob = glob[:i]
-        new_glob = glob + what + '/'
+        new_glob = glob + what + "/"
         if not out or out[-1] != new_glob:
             out.append(new_glob)
     return out
@@ -173,28 +178,28 @@ def _expand_braces(pattern):
     commas = []
     for i, c in enumerate(pattern):
         if in_brackets:
-            in_brackets = c != ']'
-        elif c == '[':
+            in_brackets = c != "]"
+        elif c == "[":
             in_brackets = True
-        elif c == '{':
+        elif c == "{":
             if depth == 0:
                 start = i
             depth += 1
-        elif c == '}':
+        elif c == "}":
             depth -= 1
             if depth < 0:
                 return None
             if depth == 0:
-                head, tail = pattern[:start], pattern[i + 1:]
+                head, tail = pattern[:start], pattern[i + 1 :]
                 bounds = [start] + commas + [i]
                 out = []
-                for a, b in zip(bounds, bounds[1:]):
-                    expanded = _expand_braces(head + pattern[a + 1:b] + tail)
+                for a, b in itertools.pairwise(bounds):
+                    expanded = _expand_braces(head + pattern[a + 1 : b] + tail)
                     if expanded is None:
                         return None
                     out.extend(expanded)
                 return out
-        elif c == ',' and depth == 1:
+        elif c == "," and depth == 1:
             commas.append(i)
     return None if depth else [pattern]
 
@@ -202,30 +207,31 @@ def _expand_braces(pattern):
 def _to_fnmatch(pattern):
     """Convert rclone bracket syntax to fnmatch. Raises ValueError for
     classes fnmatch can't express."""
-    if '\\' in pattern:
+    if "\\" in pattern:
         raise ValueError(pattern)
     out = []
     i = 0
     while i < len(pattern):
         c = pattern[i]
-        if c != '[':
+        if c != "[":
             out.append(c)
             i += 1
             continue
-        end = pattern.find(']', i + 1)
-        body = pattern[i + 1:end]
-        if end < 0 or not body or body.startswith('!') or '[' in body:
+        end = pattern.find("]", i + 1)
+        body = pattern[i + 1 : end]
+        if end < 0 or not body or body.startswith("!") or "[" in body:
             raise ValueError(pattern)
-        if body.startswith('^'):
-            body = '!' + body[1:]
-        out.append(f'[{body}]')
+        if body.startswith("^"):
+            body = "!" + body[1:]
+        out.append(f"[{body}]")
         i = end + 1
-    return ''.join(out)
+    return "".join(out)
 
 
 @dataclass
 class _Rules:
     """Ordered first-match-wins matchers, deduplicated like rclone's."""
+
     rules: list = field(default_factory=list)
     _seen: set = field(default_factory=set)
 
@@ -256,39 +262,39 @@ _STAR = object()  # zero or more path components
 _ANY = object()  # exactly one component
 _END = object()  # end of the path
 
-NEVER, ALWAYS, PATH = 'never', 'always', 'path'
+NEVER, ALWAYS, PATH = "never", "always", "path"
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _glob_tokens(glob, kind):
     """Split a path glob into per-component tokens, or None if it can't be
     analysed component by component. Directories (``kind == 'dir'``) are
     matched with a trailing slash, files without."""
-    if _TOO_HARD_RE.search(glob) or '\\/' in glob:
+    if _TOO_HARD_RE.search(glob) or "\\/" in glob:
         return None
-    anchored = glob.startswith('/')
-    segments = (glob[1:] if anchored else glob).split('/')
+    anchored = glob.startswith("/")
+    segments = (glob[1:] if anchored else glob).split("/")
     tokens = [] if anchored else [_STAR]
     for i, seg in enumerate(segments):
         last = i == len(segments) - 1
-        if last and seg == '':
-            return (*tokens, _END) if kind == 'dir' else ()
-        if seg == '**':
+        if last and seg == "":
+            return (*tokens, _END) if kind == "dir" else ()
+        if seg == "**":
             if last:
-                tail = (_STAR, _END) if kind == 'dir' else (_ANY, _STAR, _END)
+                tail = (_STAR, _END) if kind == "dir" else (_ANY, _STAR, _END)
                 return (*tokens, *tail)
             tokens += [_ANY, _STAR]
-        elif not seg or '**' in seg:
+        elif not seg or "**" in seg:
             return None
         else:
-            tokens.append(_ANY if seg == '*' else seg)
+            tokens.append(_ANY if seg == "*" else seg)
     # A directory path ends in '/', so it can't end on a component
-    return (*tokens, _END) if kind == 'file' else ()
+    return (*tokens, _END) if kind == "file" else ()
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _segment_regex(segment):
-    return compile_glob('/' + segment)
+    return compile_glob("/" + segment)
 
 
 def _closure(tokens, states):
@@ -334,14 +340,14 @@ def _classify_subtree(tokens, states):
         if tokens[i] is _STAR:
             covered |= _closure(tokens, {i}) - {i}
     rests = [tokens[i:] for i in states - covered if tokens[i] is not _END]
-    if any(r in ((_STAR, _END), (_STAR, _ANY, _END), (_ANY, _STAR, _END))
-           for r in rests):
+    if any(
+        r in ((_STAR, _END), (_STAR, _ANY, _END), (_ANY, _STAR, _END)) for r in rests
+    ):
         return ALWAYS
     names = []
     prune = _Prune()
     for rest in rests:
-        if len(rest) < 3 or rest[0] is not _STAR \
-                or not isinstance(rest[1], str):
+        if len(rest) < 3 or rest[0] is not _STAR or not isinstance(rest[1], str):
             return PATH
         if rest[2:] == (_END,):
             names.append(rest[1])
@@ -371,8 +377,8 @@ def _classify_children(tokens, states):
 
 
 def _components(path):
-    path = path.strip('/')
-    return path.split('/') if path else []
+    path = path.strip("/")
+    return path.split("/") if path else []
 
 
 class Filter:
@@ -388,42 +394,55 @@ class Filter:
         self._file_parents = None
 
     @classmethod
-    def from_options(cls, *, include=(), include_from=(), exclude=(),
-                     exclude_from=(), filter=(), filter_from=(),
-                     files_from=()):
+    def from_options(
+        cls,
+        *,
+        include=(),
+        include_from=(),
+        exclude=(),
+        exclude_from=(),
+        filter=(),
+        filter_from=(),
+        files_from=(),
+    ):
         """Build a filter from command-line style options.
 
         As in rclone, the order is fixed regardless of the command line:
         includes, excludes, then filter rules, then an implicit ``- /**``
         if any include rule was given.
         """
-        if [*include_from, *exclude_from, *filter_from,
-                *files_from].count('-') > 1:
-            raise FilterError('only one -from option can read from stdin')
+        if [*include_from, *exclude_from, *filter_from, *files_from].count("-") > 1:
+            raise FilterError("only one -from option can read from stdin")
         f = cls()
-        include = list(include) + [line for path in include_from
-                                   for line in read_lines(path)]
-        exclude = list(exclude) + [line for path in exclude_from
-                                   for line in read_lines(path)]
+        include = list(include) + [
+            line for path in include_from for line in read_lines(path)
+        ]
+        exclude = list(exclude) + [
+            line for path in exclude_from for line in read_lines(path)
+        ]
         if include and exclude:
-            logger.warning('using --filter is recommended instead of both '
-                           '--include and --exclude as the order they are '
-                           'parsed in is indeterminate')
+            logger.warning(
+                "using --filter is recommended instead of both "
+                "--include and --exclude as the order they are "
+                "parsed in is indeterminate"
+            )
         for glob in include:
             f.add(True, glob)
         for glob in exclude:
             f.add(False, glob)
-        for rule in list(filter) + [line for path in filter_from
-                                    for line in read_lines(path)]:
+        for rule in list(filter) + [
+            line for path in filter_from for line in read_lines(path)
+        ]:
             f.add_rule(rule)
         if include:
-            f.add(False, '/**')
+            f.add(False, "/**")
 
         if files_from:
             if f._file_rules or f._dir_rules:
                 raise FilterError(
-                    'the usage of --files-from overrides all other filters, '
-                    'it should be used alone')
+                    "the usage of --files-from overrides all other filters, "
+                    "it should be used alone"
+                )
             f.files = set()
             f._dirs = set()
             f._file_parents = set()
@@ -437,48 +456,51 @@ class Filter:
         """Build a filter from an argparse namespace populated by
         :func:`add_filter_arguments`."""
         return cls.from_options(
-            include=args.include, include_from=args.include_from,
-            exclude=args.exclude, exclude_from=args.exclude_from,
-            filter=args.filter, filter_from=args.filter_from,
-            files_from=args.files_from)
+            include=args.include,
+            include_from=args.include_from,
+            exclude=args.exclude,
+            exclude_from=args.exclude_from,
+            filter=args.filter,
+            filter_from=args.filter_from,
+            files_from=args.files_from,
+        )
 
     @property
     def active(self):
-        return (self.files is not None or bool(self._file_rules)
-                or bool(self._dir_rules))
+        return self.files is not None or bool(self._file_rules) or bool(self._dir_rules)
 
     def add(self, include, glob):
-        is_dir_rule = glob.endswith('/')
+        is_dir_rule = glob.endswith("/")
         is_file_rule = not is_dir_rule
         # Excluding "dir/" is the same as excluding "dir/**"
         if is_dir_rule and not include:
-            glob += '**'
-        if '**' in glob:
+            glob += "**"
+        if "**" in glob:
             is_dir_rule = is_file_rule = True
         if is_file_rule:
             self._file_rules.add(include, glob)
             # An include tells us which directories must be walked; an
             # exclude can't rule any out unless it is '*'
-            if include or glob == '*':
+            if include or glob == "*":
                 for dir_glob in glob_to_dir_globs(glob):
-                    if dir_glob != '/':
+                    if dir_glob != "/":
                         self._dir_rules.add(include, dir_glob)
         if is_dir_rule:
             self._dir_rules.add(include, glob)
 
     def add_rule(self, rule):
         """Add a ``+ glob``, ``- glob`` or ``!`` (clear) rule."""
-        if rule == '!':
+        if rule == "!":
             self.clear()
-        elif rule.startswith('- '):
+        elif rule.startswith("- "):
             self.add(False, rule[2:])
-        elif rule.startswith('+ '):
+        elif rule.startswith("+ "):
             self.add(True, rule[2:])
         else:
-            raise FilterError(f'malformed rule {rule!r}')
+            raise FilterError(f"malformed rule {rule!r}")
 
     def add_file(self, path):
-        path = path.strip('/')
+        path = path.strip("/")
         self.files.add(path)
         self._file_parents.add(posixpath.dirname(path))
         while (path := posixpath.dirname(path)) and path not in self._dirs:
@@ -495,13 +517,12 @@ class Filter:
 
     def include_dir(self, path):
         """Whether the directory at ``path`` should be walked."""
-        path = path.strip('/')
+        path = path.strip("/")
         if not path:
             return True
         if self.files is not None:
             return path in self._dirs
-        return self._dir_rules.include(path + '/')
-
+        return self._dir_rules.include(path + "/")
 
     def subtree_rules(self, path):
         """Globus filter rules that give the same result as this filter for
@@ -511,26 +532,25 @@ class Filter:
         tuples, or ``(None, reason)`` if the directory has to be walked.
         """
         if self.files is not None:
-            return None, '--files-from'
+            return None, "--files-from"
         components = _components(path)
         # Directories go first: excluded ones are pruned, which can make
         # path-dependent file rules irrelevant
         pruned = set()
-        dir_seq, reason = self._subtree_seq('dir', components, pruned)
+        dir_seq, reason = self._subtree_seq("dir", components, pruned)
         if reason:
             return None, reason
-        file_seq, reason = self._subtree_seq('file', components, pruned)
+        file_seq, reason = self._subtree_seq("file", components, pruned)
         if reason:
             return None, reason
 
         out = []
-        for kind, seq in (('file', file_seq), ('dir', dir_seq)):
+        for kind, seq in (("file", file_seq), ("dir", dir_seq)):
             for include, glob, names in seq:
-                method = 'include' if include else 'exclude'
+                method = "include" if include else "exclude"
                 for name in names:
                     try:
-                        patterns = [_to_fnmatch(n)
-                                    for n in _expand_braces(name) or ()]
+                        patterns = [_to_fnmatch(n) for n in _expand_braces(name) or ()]
                     except ValueError:
                         patterns = None
                     if not patterns:
@@ -541,7 +561,7 @@ class Filter:
     def _subtree_seq(self, kind, components, pruned):
         """Effective ``(include, glob, basename globs)`` rules of one kind
         below a directory, or ``(None, reason)``."""
-        rules = self._dir_rules if kind == 'dir' else self._file_rules
+        rules = self._dir_rules if kind == "dir" else self._file_rules
         seq = []
         for include, _, glob in rules.rules:
             tokens = _glob_tokens(glob, kind)
@@ -557,12 +577,12 @@ class Filter:
                 # long as no earlier rule could let such a dir through
                 if include or any(inc for inc, _, _ in seq):
                     return None, glob
-                if kind == 'file':
+                if kind == "file":
                     if not pruned.issuperset(match):
                         return None, glob
                     continue
                 pruned.update(match)
-            seq.append((include, glob, ['*'] if match is ALWAYS else match))
+            seq.append((include, glob, ["*"] if match is ALWAYS else match))
             if match is ALWAYS:
                 break
         # Trailing includes behave like the default
@@ -573,21 +593,26 @@ class Filter:
     def unpushable_globs(self):
         """Compiled globs that can't be analysed per path component, so the
         source has to be listed in full."""
-        rules = [(kind, glob) for kind, rs in (('file', self._file_rules),
-                                               ('dir', self._dir_rules))
-                 for _, _, glob in rs.rules]
-        return list(dict.fromkeys(glob for kind, glob in rules
-                                  if _glob_tokens(glob, kind) is None))
+        rules = [
+            (kind, glob)
+            for kind, rs in (("file", self._file_rules), ("dir", self._dir_rules))
+            for _, _, glob in rs.rules
+        ]
+        return list(
+            dict.fromkeys(
+                glob for kind, glob in rules if _glob_tokens(glob, kind) is None
+            )
+        )
 
     def needs_child_files(self, path):
         """Whether any file directly in directory ``path`` could be
         included."""
-        path = path.strip('/')
+        path = path.strip("/")
         if self.files is not None:
             return path in self._file_parents
         components = _components(path)
         for include, _, glob in self._file_rules.rules:
-            tokens = _glob_tokens(glob, 'file')
+            tokens = _glob_tokens(glob, "file")
             if tokens is None:
                 return True
             match = _classify_children(tokens, _states(tokens, components))
@@ -604,39 +629,68 @@ def read_lines(path):
     """Read rule/file lines from ``path`` (``-`` for stdin), skipping blank
     lines and ``#``/``;`` comments."""
     try:
-        if path == '-':
+        if path == "-":
             lines = sys.stdin.read().splitlines()
         else:
-            with open(path, encoding='utf-8') as f:
+            with open(path, encoding="utf-8") as f:
                 lines = f.read().splitlines()
     except OSError as e:
-        raise FilterError(f'failed to read {path!r}: {e}') from None
+        raise FilterError(f"failed to read {path!r}: {e}") from None
     lines = (line.strip() for line in lines)
-    return [line for line in lines if line and line[0] not in '#;']
+    return [line for line in lines if line and line[0] not in "#;"]
 
 
 def add_filter_arguments(parser):
     group = parser.add_argument_group(
-        'filtering', 'rclone-style filter rules, see '
-                     'https://rclone.org/filtering/')
-    group.add_argument('--filter', action='append', default=[],
-                       metavar='RULE',
-                       help="Add a filter rule: '+ glob', '- glob' or '!'")
-    group.add_argument('--filter-from', action='append', default=[],
-                       metavar='FILE',
-                       help='Read filter rules from a file (- for stdin)')
-    group.add_argument('--include', action='append', default=[],
-                       metavar='GLOB', help='Include files matching glob')
-    group.add_argument('--include-from', action='append', default=[],
-                       metavar='FILE',
-                       help='Read include globs from a file (- for stdin)')
-    group.add_argument('--exclude', action='append', default=[],
-                       metavar='GLOB', help='Exclude files matching glob')
-    group.add_argument('--exclude-from', action='append', default=[],
-                       metavar='FILE',
-                       help='Read exclude globs from a file (- for stdin)')
-    group.add_argument('--files-from', action='append', default=[],
-                       metavar='FILE',
-                       help='Transfer only the files listed in FILE '
-                            '(- for stdin)')
+        "filtering", "rclone-style filter rules, see https://rclone.org/filtering/"
+    )
+    group.add_argument(
+        "--filter",
+        action="append",
+        default=[],
+        metavar="RULE",
+        help="Add a filter rule: '+ glob', '- glob' or '!'",
+    )
+    group.add_argument(
+        "--filter-from",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Read filter rules from a file (- for stdin)",
+    )
+    group.add_argument(
+        "--include",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Include files matching glob",
+    )
+    group.add_argument(
+        "--include-from",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Read include globs from a file (- for stdin)",
+    )
+    group.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Exclude files matching glob",
+    )
+    group.add_argument(
+        "--exclude-from",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Read exclude globs from a file (- for stdin)",
+    )
+    group.add_argument(
+        "--files-from",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Transfer only the files listed in FILE (- for stdin)",
+    )
     return group

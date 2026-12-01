@@ -6,38 +6,44 @@ from uuid import UUID
 
 import globus_sdk
 from globus_sdk.gare import GlobusAuthorizationParameters
-from globus_sdk.globus_app import UserApp, GlobusAppConfig
+from globus_sdk.globus_app import GlobusAppConfig, UserApp
 from globus_sdk.login_flows import LocalServerEnvironmentalLoginError
 from globus_sdk.token_storage import JSONTokenStorage
-from prompt_toolkit import print_formatted_text as print_fmt, HTML
+from prompt_toolkit import HTML
+from prompt_toolkit import print_formatted_text as print_fmt
 
 from educelab.globus import config
 from educelab.globus._cli import run_legacy
 
-_APP_NAME = 'educelab-globuscp'
-_APP_NAMESPACE = 'edu.uky.educelab.globuscp'
-_CLIENT_ID = '061f00f1-2726-41dc-a097-3cff9d4f03d4'
-_TOKEN_STORE_PATH = Path.home() / '.globuscp' / 'tokenstore.json'
+_APP_NAME = "educelab-globuscp"
+_APP_NAMESPACE = "edu.uky.educelab.globuscp"
+_CLIENT_ID = "061f00f1-2726-41dc-a097-3cff9d4f03d4"
+_TOKEN_STORE_PATH = Path.home() / ".globuscp" / "tokenstore.json"
 # migrate old token store
-if (Path.home() / '.globuscp.json').exists() and not _TOKEN_STORE_PATH.exists():
+if (Path.home() / ".globuscp.json").exists() and not _TOKEN_STORE_PATH.exists():
     _TOKEN_STORE_PATH.parent.mkdir(exist_ok=True)
-    (Path.home() / '.globuscp.json').rename(_TOKEN_STORE_PATH)
+    (Path.home() / ".globuscp.json").rename(_TOKEN_STORE_PATH)
 _TOKEN_STORE = JSONTokenStorage(_TOKEN_STORE_PATH, namespace=_APP_NAMESPACE)
 
 
 def _is_remote_session():
-    return bool(os.environ.get('SSH_TTY') or os.environ.get('SSH_CONNECTION'))
+    return bool(os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"))
 
 
 def _make_app(browser=True):
     # Set on the app so re-logins the SDK starts itself use the same flow
     if browser and _is_remote_session():
         browser = False
-    flow = 'local-server' if browser else 'command-line'
-    return UserApp(app_name=_APP_NAME, client_id=_CLIENT_ID,
-                   config=GlobusAppConfig(login_flow_manager=flow,
-                                          token_storage=_TOKEN_STORE,
-                                          request_refresh_tokens=True))
+    flow = "local-server" if browser else "command-line"
+    return UserApp(
+        app_name=_APP_NAME,
+        client_id=_CLIENT_ID,
+        config=GlobusAppConfig(
+            login_flow_manager=flow,
+            token_storage=_TOKEN_STORE,
+            request_refresh_tokens=True,
+        ),
+    )
 
 
 def _app_login(app, force=False, auth_params=None):
@@ -45,8 +51,12 @@ def _app_login(app, force=False, auth_params=None):
     try:
         app.login(force=force, auth_params=auth_params)
     except LocalServerEnvironmentalLoginError:
-        print_fmt(HTML('<ansiyellow>Browser unavailable; falling back to '
-                       'command-line login.</ansiyellow>'))
+        print_fmt(
+            HTML(
+                "<ansiyellow>Browser unavailable; falling back to "
+                "command-line login.</ansiyellow>"
+            )
+        )
         _make_app(browser=False).login(force=True, auth_params=auth_params)
 
 
@@ -58,23 +68,25 @@ def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
     auth_params = None
     auth_params_endpoint = None
     for uuid in endpoint_uuids:
-        logger.debug(f'testing endpoint: {uuid}')
+        logger.debug(f"testing endpoint: {uuid}")
         try:
             tc.operation_ls(uuid, path="/")
         except globus_sdk.TransferAPIError as err:
-            if err.code and 'GCDisconnected' in err.code:
+            if err.code and "GCDisconnected" in err.code:
                 logger.error(err.message)
                 success = ignore_offline
                 continue
             elif err.info.consent_required:
-                logger.debug(f'endpoint {uuid} requires additional scopes:'
-                             f' {err.info.consent_required.required_scopes}')
+                logger.debug(
+                    f"endpoint {uuid} requires additional scopes:"
+                    f" {err.info.consent_required.required_scopes}"
+                )
                 tc.add_app_scope(err.info.consent_required.required_scopes)
                 success = False
                 need_scopes = True
             elif err.info.authorization_parameters:
                 # The login loop passes these to app.login()
-                ap =err.info.authorization_parameters
+                ap = err.info.authorization_parameters
                 auth_params = GlobusAuthorizationParameters(
                     session_message=ap.session_message,
                     session_required_identities=ap.session_required_identities,
@@ -85,8 +97,8 @@ def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
                 auth_params_endpoint = uuid
                 success = False
                 need_scopes = True
-            elif err.code and 'LoginFailed' in err.code:
-                logger.warning(f'endpoint login failed: {err.message}')
+            elif err.code and "LoginFailed" in err.code:
+                logger.warning(f"endpoint login failed: {err.message}")
                 success = False
                 need_scopes = True
             else:
@@ -148,11 +160,16 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
     for _ in range(5):
         try:
             success, need_scopes, auth_params, ap_endpoint = test_endpoints(
-                tc, endpoint_uuids, ignore_offline)
+                tc, endpoint_uuids, ignore_offline
+            )
         except globus_sdk.AuthAPIError as err:
-            if err.raw_json and err.raw_json.get('error') == 'invalid_grant':
-                print_fmt(HTML('<ansiyellow>Stored tokens are no longer valid. '
-                               'Please login again.</ansiyellow>'))
+            if err.raw_json and err.raw_json.get("error") == "invalid_grant":
+                print_fmt(
+                    HTML(
+                        "<ansiyellow>Stored tokens are no longer valid. "
+                        "Please login again.</ansiyellow>"
+                    )
+                )
                 _app_login(app, force=True)
                 tc = globus_sdk.TransferClient(app=app)
                 continue
@@ -167,54 +184,71 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
             # identity, no MFA). Bail with detail instead of looping silently.
             sig = _auth_params_signature(auth_params)
             if sig == last_auth_sig:
-                detail = [f'endpoint {ap_endpoint} still requires session '
-                          f'credentials after login']
+                detail = [
+                    (
+                        f"endpoint {ap_endpoint} still requires session "
+                        f"credentials after login"
+                    )
+                ]
                 if auth_params.session_message:
-                    detail.append(f'message: {auth_params.session_message}')
+                    detail.append(f"message: {auth_params.session_message}")
                 if auth_params.session_required_identities:
-                    ids = ', '.join(auth_params.session_required_identities)
-                    detail.append(f'required identities: {ids}')
+                    ids = ", ".join(auth_params.session_required_identities)
+                    detail.append(f"required identities: {ids}")
                 if auth_params.session_required_single_domain:
-                    doms = ', '.join(auth_params.session_required_single_domain)
-                    detail.append(f'required identity domain(s): {doms}')
+                    doms = ", ".join(auth_params.session_required_single_domain)
+                    detail.append(f"required identity domain(s): {doms}")
                 if auth_params.session_required_mfa:
-                    detail.append('MFA required')
-                raise RuntimeError('; '.join(detail))
+                    detail.append("MFA required")
+                raise RuntimeError("; ".join(detail))
             last_auth_sig = sig
 
-            msg = f'Endpoint {ap_endpoint} requires specific session credentials.'
+            msg = f"Endpoint {ap_endpoint} requires specific session credentials."
             if auth_params.session_required_single_domain:
-                domains = ', '.join(auth_params.session_required_single_domain)
-                msg += f' Required identity domain(s): {domains}.'
+                domains = ", ".join(auth_params.session_required_single_domain)
+                msg += f" Required identity domain(s): {domains}."
             if auth_params.session_required_mfa:
-                msg += ' MFA required.'
+                msg += " MFA required."
             if auth_params.session_message:
-                msg += f' ({auth_params.session_message})'
-            print_fmt(HTML(f'<ansiyellow>{msg} Please login again.</ansiyellow>'))
+                msg += f" ({auth_params.session_message})"
+            print_fmt(HTML(f"<ansiyellow>{msg} Please login again.</ansiyellow>"))
             _app_login(app, force=True, auth_params=auth_params)
         else:
             last_auth_sig = None
-            print_fmt(HTML('<ansiyellow>Endpoints require additional scopes. '
-                           'Please login again.</ansiyellow>'))
+            print_fmt(
+                HTML(
+                    "<ansiyellow>Endpoints require additional scopes. "
+                    "Please login again.</ansiyellow>"
+                )
+            )
             _app_login(app)
         print()
     if not success:
-        raise RuntimeError('Failed to login to all Globus endpoints')
+        raise RuntimeError("Failed to login to all Globus endpoints")
     return tc
 
 
 def add_arguments(parser):
-    parser.add_argument('--endpoints', '-e', nargs='+',
-                        help='List of endpoints to verify. Should be either a '
-                             'recognized name in the configuration file or an '
-                             'endpoint UUID. Default: All endpoints in the '
-                             'configuration file')
-    parser.add_argument('--force', '-f', action='store_true',
-                        help='Force new login')
-    parser.add_argument('--no-browser', action='store_true',
-                        help='Print the auth URL instead of opening a browser')
-    parser.add_argument('--ignore-offline', action='store_true',
-                        help='Offline endpoints are not a hard failure')
+    parser.add_argument(
+        "--endpoints",
+        "-e",
+        nargs="+",
+        help="List of endpoints to verify. Should be either a "
+        "recognized name in the configuration file or an "
+        "endpoint UUID. Default: All endpoints in the "
+        "configuration file",
+    )
+    parser.add_argument("--force", "-f", action="store_true", help="Force new login")
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Print the auth URL instead of opening a browser",
+    )
+    parser.add_argument(
+        "--ignore-offline",
+        action="store_true",
+        help="Offline endpoints are not a hard failure",
+    )
 
 
 def run(args, parser):
@@ -228,7 +262,7 @@ def run(args, parser):
             # Check config first
             ep_uuid = config.get_endpoint(e)
             if ep_uuid is not None:
-                endpoints.add(ep_uuid['uuid'])
+                endpoints.add(ep_uuid["uuid"])
                 continue
 
             # try to convert to uuid
@@ -236,26 +270,28 @@ def run(args, parser):
                 UUID(e)
                 endpoints.add(e)
             except ValueError:
-                logger.error(f'\'{e}\' is not a recognized endpoint name or '
-                             f'UUID')
+                logger.error(f"'{e}' is not a recognized endpoint name or UUID")
                 sys.exit(1)
 
     try:
-        login(endpoints, force=args.force, ignore_offline=args.ignore_offline,
-              browser=not args.no_browser)
+        login(
+            endpoints,
+            force=args.force,
+            ignore_offline=args.ignore_offline,
+            browser=not args.no_browser,
+        )
     except RuntimeError as err:
         logger.error(str(err))
         sys.exit(1)
     except globus_sdk.TransferAPIError as err:
-        logger.error(f'Globus API error: {err.message}')
+        logger.error(f"Globus API error: {err.message}")
         sys.exit(1)
-    logger.info('login successful')
+    logger.info("login successful")
 
 
 def main():
-    run_legacy('el-globus-login', "use 'el-globus login' instead", add_arguments,
-               run)
+    run_legacy("el-globus-login", "use 'el-globus login' instead", add_arguments, run)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
