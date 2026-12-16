@@ -1,13 +1,17 @@
 import logging
 import os
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 from uuid import UUID
 
 import globus_sdk
 from globus_sdk.gare import GlobusAuthorizationParameters
 from globus_sdk.globus_app import GlobusAppConfig, UserApp
-from globus_sdk.login_flows import LocalServerEnvironmentalLoginError
+from globus_sdk.login_flows import (
+    CommandLineLoginFlowManager,
+    LocalServerEnvironmentalLoginError,
+)
 from globus_sdk.token_storage import JSONTokenStorage
 
 from educelab.globus import config
@@ -28,11 +32,19 @@ def _is_remote_session():
     return bool(os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"))
 
 
+class _StderrLoginFlow(CommandLineLoginFlowManager):
+    """Command-line login that prompts on stderr, keeping stdout for results."""
+
+    def run_login_flow(self, auth_parameters):
+        with redirect_stdout(sys.stderr):
+            return super().run_login_flow(auth_parameters)
+
+
 def _make_app(browser=True):
     # Set on the app so re-logins the SDK starts itself use the same flow
     if browser and _is_remote_session():
         browser = False
-    flow = "local-server" if browser else "command-line"
+    flow = "local-server" if browser else _StderrLoginFlow
     return UserApp(
         app_name=_APP_NAME,
         client_id=_CLIENT_ID,
@@ -211,7 +223,6 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
             last_auth_sig = None
             logger.warning("endpoints require additional scopes. Please login again.")
             _app_login(app)
-        print()
     if not success:
         raise RuntimeError("Failed to login to all Globus endpoints")
     return tc

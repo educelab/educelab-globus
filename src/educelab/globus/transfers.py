@@ -1,17 +1,14 @@
 import argparse
 import logging
 import sys
-from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from uuid import UUID
 
 import globus_sdk
 
 from educelab import globus
-from educelab.globus.cp.main import _REQUEST_ERRORS, _fmt_bytes
-
-# INACTIVE tasks are stalled, not finished, e.g. waiting for a new login.
-_UNFINISHED = ("ACTIVE", "INACTIVE")
+from educelab.globus._cli import REQUEST_ERRORS
+from educelab.globus.cp.main import _UNFINISHED, _fmt_bytes
 
 
 def active_transfers(tc):
@@ -82,6 +79,8 @@ def _speed(task):
 
 
 def _time(val):
+    if not val:
+        return None
     return f"{datetime.fromisoformat(val).astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC"
 
 
@@ -128,8 +127,8 @@ def format_status(task, names):
         "Endpoints": _route(task, names),
         "Files": files,
         "Transferred": f"{_size(task)} ({_speed(task)})",
-        "Submitted": task.get("request_time") and _time(task["request_time"]),
-        "Finished": task.get("completion_time") and _time(task["completion_time"]),
+        "Submitted": _time(task.get("request_time")),
+        "Finished": _time(task.get("completion_time")),
     }
     return "\n".join(f"{key + ':':<13}{val}" for key, val in fields.items() if val)
 
@@ -144,9 +143,7 @@ def _task_id(val):
 
 def _login():
     """Log in without probing any endpoints, since they may be offline."""
-    # Keep login prompts out of the results on stdout.
-    with redirect_stdout(sys.stderr):
-        return globus.login([])
+    return globus.login([])
 
 
 def _print(text):
@@ -155,22 +152,13 @@ def _print(text):
     print(text.encode(encoding, "replace").decode(encoding))
 
 
-def _exit_auth_error(err):
-    logging.getLogger(__name__).error(
-        f"Globus login failed: {err.message} (try 'el-globus login --force')"
-    )
-    sys.exit(1)
-
-
 def run_list(args, parser):
     """``el-globus listtransfers``: print the user's unfinished transfers."""
     logger = logging.getLogger(__name__)
     names = _configured_names()
     try:
         tasks = active_transfers(_login())
-    except globus_sdk.AuthAPIError as e:
-        _exit_auth_error(e)
-    except _REQUEST_ERRORS as e:
+    except globus_sdk.TransferAPIError as e:
         logger.error(f"error listing transfers: {e.message}")
         sys.exit(1)
 
@@ -194,9 +182,7 @@ def run_status(args, parser):
     names = _configured_names()
     try:
         task = _login().get_task(args.task_id)
-    except globus_sdk.AuthAPIError as e:
-        _exit_auth_error(e)
-    except _REQUEST_ERRORS as e:
+    except globus_sdk.TransferAPIError as e:
         logging.getLogger(__name__).error(f"error looking up transfer: {e.message}")
         sys.exit(1)
     _print(format_status(task, names))
@@ -215,26 +201,20 @@ def add_cancel_arguments(parser):
 def run_cancel(args, parser):
     """``el-globus cancel``: cancel tasks by ID; exit 1 if any request fails."""
     logger = logging.getLogger(__name__)
+    tc = _login()
     failed = False
-    try:
-        tc = _login()
-        for task_id in args.task_ids:
-            try:
-                code = tc.cancel_task(task_id)["code"]
-            except _REQUEST_ERRORS as e:
-                logger.error(f"failed to cancel {task_id}: {e.message}")
-                failed = True
-                continue
-            if code == "TaskComplete":
-                logger.warning(f"already finished: {task_id}")
-            elif code == "CancelAccepted":
-                logger.info(f"cancel requested, may take a moment: {task_id}")
-            else:
-                logger.info(f"canceled: {task_id}")
-    except globus_sdk.AuthAPIError as e:
-        _exit_auth_error(e)
-    except globus_sdk.NetworkError as e:
-        logger.error(f"Globus login failed: {e.message}")
-        sys.exit(1)
+    for task_id in args.task_ids:
+        try:
+            code = tc.cancel_task(task_id)["code"]
+        except REQUEST_ERRORS as e:
+            logger.error(f"failed to cancel {task_id}: {e.message}")
+            failed = True
+            continue
+        if code == "TaskComplete":
+            logger.warning(f"already finished: {task_id}")
+        elif code == "CancelAccepted":
+            logger.info(f"cancel requested, may take a moment: {task_id}")
+        else:
+            logger.info(f"canceled: {task_id}")
     if failed:
         sys.exit(1)

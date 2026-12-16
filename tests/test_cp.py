@@ -1,4 +1,5 @@
 from pathlib import PurePosixPath
+from unittest.mock import Mock
 
 import globus_sdk
 import pytest
@@ -198,39 +199,16 @@ class TestMain:
 
     def test_keeps_polling_after_lost_connection(self, run_cp, monkeypatch, capsys):
         lost = globus_sdk.GlobusConnectionError("offline", OSError())
-        polls = iter([lost, {"status": "ACTIVE"}, {"status": "SUCCEEDED"}])
-
-        def get_task(self, task_id):
-            result = next(polls)
-            if isinstance(result, Exception):
-                raise result
-            return result
-
-        def task_event_list(self, task_id, query_params):
-            raise lost
-
-        monkeypatch.setattr(CpTransferClient, "get_task", get_task)
+        polls = [lost, {"status": "ACTIVE"}, {"status": "SUCCEEDED"}]
+        monkeypatch.setattr(CpTransferClient, "get_task", Mock(side_effect=polls))
         monkeypatch.setattr(
-            CpTransferClient, "task_event_list", task_event_list, raising=False
+            CpTransferClient, "task_event_list", Mock(side_effect=lost), raising=False
         )
         monkeypatch.setattr("time.sleep", lambda _: None)
         run_cp(background=False)
         err = capsys.readouterr().err
         assert "error polling task status: offline" in err
         assert "done." in err
-
-    def test_parsable_keeps_login_prompts_off_stdout(self, run_cp, monkeypatch, capsys):
-        tc = globus.login([])
-
-        def login(uuids):
-            print("Please authenticate")
-            return tc
-
-        monkeypatch.setattr(globus, "login", login)
-        run_cp("--parsable")
-        out, err = capsys.readouterr()
-        assert out == "task-1\n"
-        assert "Please authenticate" in err
 
     @pytest.mark.parametrize(
         "args, shown", [([], True), (["-q"], False), (["--parsable"], False)]

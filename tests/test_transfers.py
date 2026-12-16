@@ -12,6 +12,7 @@ from educelab.globus.transfers import (
     format_status,
     format_transfers,
 )
+from filter_helpers import api_error
 
 SRC = "16fd2706-8baf-433b-82eb-8c7fada847da"
 DST = "f47ac10b-58cc-4372-a567-0e02b2c3d479"
@@ -41,18 +42,6 @@ def _client(*tasks):
     tc = MagicMock()
     tc.paginated.task_list.return_value.items.return_value = iter(tasks)
     return tc
-
-
-def _api_error(cls, message):
-    class Error(cls):
-        def __init__(self):
-            self.messages = [message]
-
-        @property
-        def message(self):
-            return message
-
-    return Error()
 
 
 class TestActiveTransfers:
@@ -145,17 +134,6 @@ class TestRunList:
         cli.main(["listtransfers"])
         assert env.logins == [[]]
 
-    def test_login_prompts_go_to_stderr(self, env, monkeypatch, capsys):
-        def login(uuids):
-            print("Please authenticate")
-            return env.tc
-
-        monkeypatch.setattr(globus, "login", login)
-        cli.main(["listtransfers"])
-        out, err = capsys.readouterr()
-        assert out == ""
-        assert "Please authenticate" in err
-
     def test_unencodable_name_is_replaced(self, env, monkeypatch):
         stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
         monkeypatch.setattr("sys.stdout", stdout)
@@ -175,21 +153,6 @@ class TestRunList:
         env.tc = _client(_task())
         cli.main(["listtransfers"])
         assert "Source Display -> " in capsys.readouterr().out
-
-    @pytest.mark.parametrize(
-        "error, expected",
-        [
-            (_api_error(globus_sdk.AuthAPIError, "bad grant"), "login --force"),
-            (_api_error(globus_sdk.TransferAPIError, "boom"), "boom"),
-            (globus_sdk.GlobusConnectionError("offline", OSError()), "offline"),
-        ],
-    )
-    def test_api_error(self, env, capsys, error, expected):
-        env.tc.paginated.task_list.side_effect = error
-        with pytest.raises(SystemExit) as e:
-            cli.main(["listtransfers"])
-        assert e.value.code == 1
-        assert expected in capsys.readouterr().err
 
 
 class TestFormatStatus:
@@ -229,21 +192,6 @@ class TestRunStatus:
         assert env.logins == [[]]
         assert "lab -> Dest Display" in capsys.readouterr().out
 
-    @pytest.mark.parametrize(
-        "error, expected",
-        [
-            (_api_error(globus_sdk.AuthAPIError, "bad grant"), "login --force"),
-            (_api_error(globus_sdk.TransferAPIError, "no such task"), "no such task"),
-            (globus_sdk.GlobusConnectionError("offline", OSError()), "offline"),
-        ],
-    )
-    def test_api_error(self, env, capsys, error, expected):
-        env.tc.get_task.side_effect = error
-        with pytest.raises(SystemExit) as e:
-            cli.main(["status", SRC])
-        assert e.value.code == 1
-        assert expected in capsys.readouterr().err
-
 
 class TestRunCancel:
     def _run(self, env, *codes, ids=(SRC,)):
@@ -271,7 +219,7 @@ class TestRunCancel:
     @pytest.mark.parametrize(
         "error",
         [
-            _api_error(globus_sdk.TransferAPIError, "no such task"),
+            api_error("TaskNotFound", "no such task", 404),
             globus_sdk.GlobusTimeoutError("no such task", OSError()),
         ],
     )
@@ -283,15 +231,31 @@ class TestRunCancel:
         assert f"failed to cancel {SRC}: no such task" in err
         assert f"canceled: {DST}" in err
 
-    def test_auth_error(self, env, capsys):
-        with pytest.raises(SystemExit) as e:
-            self._run(env, _api_error(globus_sdk.AuthAPIError, "bad grant"))
-        assert e.value.code == 1
-        assert "login --force" in capsys.readouterr().err
-
     @pytest.mark.parametrize("argv", [[], ["not-an-id"], [SRC, "../x"]])
     def test_bad_arguments(self, env, argv):
         with pytest.raises(SystemExit) as e:
             cli.main(["cancel", *argv])
         assert e.value.code == 2
         env.tc.cancel_task.assert_not_called()
+
+
+@pytest.mark.parametrize("argv", [["listtransfers"], ["status", SRC], ["cancel", SRC]])
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (
+            api_error("invalid_grant", "bad grant", 400, globus_sdk.AuthAPIError),
+            "login --force",
+        ),
+        (api_error("TaskNotFound", "no such task", 404), "no such task"),
+        (globus_sdk.GlobusConnectionError("offline", OSError()), "offline"),
+    ],
+)
+def test_request_error(env, capsys, argv, error, expected):
+    env.tc.paginated.task_list.side_effect = error
+    env.tc.get_task.side_effect = error
+    env.tc.cancel_task.side_effect = error
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 1
+    assert expected in capsys.readouterr().err

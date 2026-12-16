@@ -3,6 +3,11 @@ import logging
 import os
 import sys
 
+import globus_sdk
+
+# Failed requests: an error from Globus, or no response at all.
+REQUEST_ERRORS = (globus_sdk.TransferAPIError, globus_sdk.NetworkError)
+
 _LEVEL_COLORS = {
     logging.DEBUG: "\033[36m",  # cyan
     logging.INFO: "",  # default
@@ -99,11 +104,18 @@ def run_legacy(prog, hint, add_arguments, run):
 
 
 def run_command(run, args, parser):
-    """Call a subcommand's ``run``, exiting 1 with a message on a ConfigError."""
+    """Call a subcommand's ``run``, exiting 1 with a message on a config,
+    login or connection error."""
     from educelab.globus.config import ConfigError
 
     try:
         run(args, parser)
+        return
     except ConfigError as e:
-        logging.getLogger("educelab.globus").error(str(e))
-        sys.exit(1)
+        msg = str(e)
+    except globus_sdk.AuthAPIError as e:
+        msg = f"Globus login failed: {e.message} (try 'el-globus login --force')"
+    except globus_sdk.NetworkError as e:
+        msg = f"could not reach Globus: {e.message}"
+    logging.getLogger("educelab.globus").error(msg)
+    sys.exit(1)
