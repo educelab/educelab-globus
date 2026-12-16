@@ -57,7 +57,9 @@ def _app_login(app, force=False, auth_params=None):
                 "command-line login.</ansiyellow>"
             )
         )
-        _make_app(browser=False).login(force=True, auth_params=auth_params)
+        fallback = _make_app(browser=False)
+        fallback.add_scope_requirements(app.scope_requirements)
+        fallback.login(force=True, auth_params=auth_params)
 
 
 def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
@@ -151,8 +153,9 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
         exhausted (e.g. user did not satisfy a session requirement).
     """
     app = _make_app(browser=browser)
-    _app_login(app, force=force)
+    # Create the client first so this login also requests the Transfer scope.
     tc = globus_sdk.TransferClient(app=app)
+    _app_login(app, force=force)
 
     # try five times to acquire all needed scopes / session credentials
     success = True

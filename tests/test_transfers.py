@@ -1,3 +1,4 @@
+import io
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -144,6 +145,25 @@ class TestRunList:
         cli.main(["listtransfers"])
         assert env.logins == [[]]
 
+    def test_login_prompts_go_to_stderr(self, env, monkeypatch, capsys):
+        def login(uuids):
+            print("Please authenticate")
+            return env.tc
+
+        monkeypatch.setattr(globus, "login", login)
+        cli.main(["listtransfers"])
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert "Please authenticate" in err
+
+    def test_unencodable_name_is_replaced(self, env, monkeypatch):
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        monkeypatch.setattr("sys.stdout", stdout)
+        env.tc = _client(_task(label="\u6771\u4eac"))
+        cli.main(["listtransfers"])
+        stdout.flush()
+        assert stdout.buffer.getvalue().rstrip().endswith(b"??")
+
     def test_none_active(self, env, capsys):
         cli.main(["listtransfers"])
         out, err = capsys.readouterr()
@@ -161,6 +181,7 @@ class TestRunList:
         [
             (_api_error(globus_sdk.AuthAPIError, "bad grant"), "login --force"),
             (_api_error(globus_sdk.TransferAPIError, "boom"), "boom"),
+            (globus_sdk.GlobusConnectionError("offline", OSError()), "offline"),
         ],
     )
     def test_api_error(self, env, capsys, error, expected):
@@ -213,6 +234,7 @@ class TestRunStatus:
         [
             (_api_error(globus_sdk.AuthAPIError, "bad grant"), "login --force"),
             (_api_error(globus_sdk.TransferAPIError, "no such task"), "no such task"),
+            (globus_sdk.GlobusConnectionError("offline", OSError()), "offline"),
         ],
     )
     def test_api_error(self, env, capsys, error, expected):
@@ -246,8 +268,14 @@ class TestRunCancel:
         assert out == ""
         assert message in err and SRC in err
 
-    def test_failure_does_not_stop_the_rest(self, env, capsys):
-        error = _api_error(globus_sdk.TransferAPIError, "no such task")
+    @pytest.mark.parametrize(
+        "error",
+        [
+            _api_error(globus_sdk.TransferAPIError, "no such task"),
+            globus_sdk.GlobusTimeoutError("no such task", OSError()),
+        ],
+    )
+    def test_failure_does_not_stop_the_rest(self, env, capsys, error):
         with pytest.raises(SystemExit) as e:
             self._run(env, error, "Canceled", ids=(SRC, DST))
         assert e.value.code == 1

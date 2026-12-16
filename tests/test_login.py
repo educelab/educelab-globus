@@ -1,7 +1,11 @@
+from importlib import import_module
 from unittest.mock import MagicMock
 
 import globus_sdk
 import pytest
+from globus_sdk.globus_app import UserApp
+from globus_sdk.login_flows import LocalServerEnvironmentalLoginError
+from globus_sdk.token_storage import MemoryTokenStorage
 
 from educelab.globus.login import test_endpoints as _probe_endpoints
 
@@ -229,3 +233,28 @@ class TestTestEndpoints:
         _success, need_scopes, *_ = _probe_endpoints(tc, ["a", "b"])
         assert need_scopes is True
         assert tc.operation_ls.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# login
+# ---------------------------------------------------------------------------
+
+
+class TestLogin:
+    @pytest.mark.parametrize("has_browser", [True, False])
+    def test_first_login_requests_transfer_scope(self, monkeypatch, has_browser):
+        login = import_module("educelab.globus.login")
+        logins = []
+
+        def run_flow(app, auth_params=None):
+            flow = app.config.login_flow_manager
+            if flow == "local-server" and not has_browser:
+                raise LocalServerEnvironmentalLoginError
+            logins.append((flow, set(app.scope_requirements)))
+
+        monkeypatch.setattr(login, "_TOKEN_STORE", MemoryTokenStorage())
+        monkeypatch.setattr(login, "_is_remote_session", lambda: False)
+        monkeypatch.setattr(UserApp, "_run_login_flow", run_flow)
+        login.login([])
+        flow = "local-server" if has_browser else "command-line"
+        assert logins == [(flow, {"auth.globus.org", "transfer.api.globus.org"})]

@@ -1,13 +1,14 @@
 import argparse
 import logging
 import sys
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from uuid import UUID
 
 import globus_sdk
 
 from educelab import globus
-from educelab.globus.cp.main import _fmt_bytes
+from educelab.globus.cp.main import _REQUEST_ERRORS, _fmt_bytes
 
 # INACTIVE tasks are stalled, not finished, e.g. waiting for a new login.
 _UNFINISHED = ("ACTIVE", "INACTIVE")
@@ -141,6 +142,19 @@ def _task_id(val):
         raise argparse.ArgumentTypeError(f"{val!r} is not a task ID") from None
 
 
+def _login():
+    """Log in without probing any endpoints, since they may be offline."""
+    # Keep login prompts out of the results on stdout.
+    with redirect_stdout(sys.stderr):
+        return globus.login([])
+
+
+def _print(text):
+    """Print text, replacing characters that stdout can't encode."""
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "replace").decode(encoding))
+
+
 def _exit_auth_error(err):
     logging.getLogger(__name__).error(
         f"Globus login failed: {err.message} (try 'el-globus login --force')"
@@ -153,18 +167,17 @@ def run_list(args, parser):
     logger = logging.getLogger(__name__)
     names = _configured_names()
     try:
-        # No endpoints to probe: listing tasks works while they're offline.
-        tasks = active_transfers(globus.login([]))
+        tasks = active_transfers(_login())
     except globus_sdk.AuthAPIError as e:
         _exit_auth_error(e)
-    except globus_sdk.TransferAPIError as e:
+    except _REQUEST_ERRORS as e:
         logger.error(f"error listing transfers: {e.message}")
         sys.exit(1)
 
     if not tasks:
         logger.info("no active transfers")
         return
-    print(format_transfers(tasks, names))
+    _print(format_transfers(tasks, names))
 
 
 def add_status_arguments(parser):
@@ -180,13 +193,13 @@ def run_status(args, parser):
     """``el-globus status``: print one task's status, finished or not."""
     names = _configured_names()
     try:
-        task = globus.login([]).get_task(args.task_id)
+        task = _login().get_task(args.task_id)
     except globus_sdk.AuthAPIError as e:
         _exit_auth_error(e)
-    except globus_sdk.TransferAPIError as e:
+    except _REQUEST_ERRORS as e:
         logging.getLogger(__name__).error(f"error looking up transfer: {e.message}")
         sys.exit(1)
-    print(format_status(task, names))
+    _print(format_status(task, names))
 
 
 def add_cancel_arguments(parser):
@@ -204,11 +217,11 @@ def run_cancel(args, parser):
     logger = logging.getLogger(__name__)
     failed = False
     try:
-        tc = globus.login([])
+        tc = _login()
         for task_id in args.task_ids:
             try:
                 code = tc.cancel_task(task_id)["code"]
-            except globus_sdk.TransferAPIError as e:
+            except _REQUEST_ERRORS as e:
                 logger.error(f"failed to cancel {task_id}: {e.message}")
                 failed = True
                 continue
@@ -220,5 +233,8 @@ def run_cancel(args, parser):
                 logger.info(f"canceled: {task_id}")
     except globus_sdk.AuthAPIError as e:
         _exit_auth_error(e)
+    except globus_sdk.NetworkError as e:
+        logger.error(f"Globus login failed: {e.message}")
+        sys.exit(1)
     if failed:
         sys.exit(1)

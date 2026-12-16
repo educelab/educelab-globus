@@ -1,5 +1,6 @@
 from pathlib import PurePosixPath
 
+import globus_sdk
 import pytest
 
 from educelab import globus
@@ -182,6 +183,54 @@ class TestMain:
         out, err = capsys.readouterr()
         assert out == "task-1\n"
         assert "task-1" not in err
+
+    @pytest.mark.parametrize("flag", ["-q", "--parsable"])
+    def test_inactive_warns_once_without_progress(
+        self, run_cp, monkeypatch, capsys, flag
+    ):
+        statuses = iter(["INACTIVE", "INACTIVE", "SUCCEEDED"])
+        monkeypatch.setattr(
+            CpTransferClient, "get_task", lambda self, _: {"status": next(statuses)}
+        )
+        monkeypatch.setattr("time.sleep", lambda _: None)
+        run_cp(flag, background=False)
+        assert capsys.readouterr().err.count("transfer paused (INACTIVE)") == 1
+
+    def test_keeps_polling_after_lost_connection(self, run_cp, monkeypatch, capsys):
+        lost = globus_sdk.GlobusConnectionError("offline", OSError())
+        polls = iter([lost, {"status": "ACTIVE"}, {"status": "SUCCEEDED"}])
+
+        def get_task(self, task_id):
+            result = next(polls)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        def task_event_list(self, task_id, query_params):
+            raise lost
+
+        monkeypatch.setattr(CpTransferClient, "get_task", get_task)
+        monkeypatch.setattr(
+            CpTransferClient, "task_event_list", task_event_list, raising=False
+        )
+        monkeypatch.setattr("time.sleep", lambda _: None)
+        run_cp(background=False)
+        err = capsys.readouterr().err
+        assert "error polling task status: offline" in err
+        assert "done." in err
+
+    def test_parsable_keeps_login_prompts_off_stdout(self, run_cp, monkeypatch, capsys):
+        tc = globus.login([])
+
+        def login(uuids):
+            print("Please authenticate")
+            return tc
+
+        monkeypatch.setattr(globus, "login", login)
+        run_cp("--parsable")
+        out, err = capsys.readouterr()
+        assert out == "task-1\n"
+        assert "Please authenticate" in err
 
     @pytest.mark.parametrize(
         "args, shown", [([], True), (["-q"], False), (["--parsable"], False)]

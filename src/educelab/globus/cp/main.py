@@ -4,6 +4,7 @@ import logging
 import shutil
 import sys
 import time
+from contextlib import nullcontext, redirect_stdout
 from datetime import UTC
 from datetime import datetime as dt
 from pathlib import PurePosixPath, PureWindowsPath
@@ -14,6 +15,9 @@ from educelab import globus
 from educelab.globus._cli import run_legacy
 from educelab.globus.cp.filters import Filter, FilterError, add_filter_arguments
 from educelab.globus.cp.plan import Plan, build_plan, format_plan, mkdir_p, walk_files
+
+# Failed requests: an error from Globus, or no response at all.
+_REQUEST_ERRORS = (globus_sdk.TransferAPIError, globus_sdk.NetworkError)
 
 
 def to_posix_path(path):
@@ -191,8 +195,11 @@ def run(args, parser):
     # login
     uuids = [src["uuid"], dst["uuid"]]
     logger.debug(f"logging in to Globus endpoints: {', '.join(uuids)}")
+    # Login prompts go to stdout, which --parsable reserves for the task ID.
+    prompts = redirect_stdout(sys.stderr) if args.parsable else nullcontext()
     try:
-        tc = globus.login(uuids)
+        with prompts:
+            tc = globus.login(uuids)
     except RuntimeError as e:
         logger.error(str(e))
         sys.exit(1)
@@ -313,10 +320,11 @@ def run(args, parser):
     # wait for completion
     logger.info("waiting for transfer to complete...")
     use_progress = sys.stdout.isatty() and not (args.quiet or args.parsable)
+    was_inactive = False
     while True:
         try:
             task_info = tc.get_task(task_id)
-        except globus_sdk.TransferAPIError as e:
+        except _REQUEST_ERRORS as e:
             logger.warning(f"error polling task status: {e.message}")
             time.sleep(5)
             continue
@@ -326,7 +334,7 @@ def run(args, parser):
                 task_events = tc.task_event_list(
                     task_id, query_params={"filter": "is_error:1"}
                 )["DATA"]
-            except globus_sdk.TransferAPIError as e:
+            except _REQUEST_ERRORS as e:
                 logger.debug(f"error fetching task events: {e.message}")
                 task_events = []
 
@@ -347,12 +355,18 @@ def run(args, parser):
                 logger.error(f"transfer failed. {err_desc}{err_path}")
                 try:
                     tc.cancel_task(task_id)
-                except globus_sdk.TransferAPIError:
+                except _REQUEST_ERRORS:
                     pass
                 sys.exit(1)
 
+        inactive = task_info["status"] == "INACTIVE"
         if use_progress:
             _print_progress(task_info)
+        elif inactive and not was_inactive:
+            logger.warning(
+                f"transfer paused (INACTIVE), check the Globus web app: {task_id}"
+            )
+        was_inactive = inactive
 
         if task_info["status"] not in ("ACTIVE", "INACTIVE"):
             break
