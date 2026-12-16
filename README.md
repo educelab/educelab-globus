@@ -8,7 +8,7 @@
 
 `educelab-globus` is a Python module and command-line toolkit for logging into
 and transferring data between [Globus](https://www.globus.org/) endpoints. It
-wraps `globus-sdk` with a small configuration file, named endpoints, and three
+wraps `globus-sdk` with a small configuration file, named endpoints, and
 ergonomic CLI commands that make scripted transfers between lab and archive
 systems straightforward.
 
@@ -21,6 +21,7 @@ systems straightforward.
 - A `cp`-style command for copying files and directories between endpoints,
   with progress reporting, sync modes, optional checksum verification, and a
   background submit mode
+- Commands to list, check and cancel your transfers
 - A small Python API for use from other tools and pipelines
 
 ## Requirements
@@ -118,12 +119,24 @@ el-globus copy --verify src:data/ dst:data/
 # Background mode: exit immediately after submitting the transfer
 el-globus copy --background src:data/ dst:data/
 
+# Print only the task ID, for use in scripts
+el-globus copy --background --parsable src:data/ dst:data/
+
 # rclone-style filters: copy two subdirectories, skipping intermediate files
 el-globus copy --filter '- intermediate.tar.gz' --filter '+ /scan01/**' \
                --filter '+ /scan02/**' --filter '- **' src:data/ dst:data/
 
 # Show what a filtered transfer would do without submitting it
 el-globus copy --dry-run --exclude '*.tmp' src:data/ dst:data/
+
+# List your active transfers, including ones started in the Globus web app
+el-globus listtransfers
+
+# Show the status of a transfer by its task ID, even after it finishes
+el-globus status task-id
+
+# Cancel a transfer by its task ID
+el-globus cancel task-id [...]
 ```
 
 All commands accept `--verbose`/`-v` and `--quiet`/`-q` to control log output.

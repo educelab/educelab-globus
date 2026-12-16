@@ -111,6 +111,9 @@ class CpTransferClient(FakeTransferClient):
         self.submitted.append(tx)
         return {"task_id": "task-1"}
 
+    def get_task(self, task_id):
+        return {"status": "SUCCEEDED"}
+
 
 @pytest.fixture
 def run_cp(monkeypatch):
@@ -120,9 +123,11 @@ def run_cp(monkeypatch):
     monkeypatch.setattr(globus, "get_endpoint", endpoints.__getitem__)
     monkeypatch.setattr(globus, "login", lambda uuids: tc)
 
-    def run(*args, src=SRC):
+    def run(*args, src=SRC, background=True):
+        if background:
+            args = ("--background", *args)
         try:
-            cli.main(["copy", f"src:{src}", f"dst:{DST}", "--background", *args])
+            cli.main(["copy", f"src:{src}", f"dst:{DST}", *args])
         except SystemExit as e:
             if e.code:
                 raise
@@ -158,6 +163,34 @@ class TestMain:
         ] == [(SRC, DST, True)]
         assert tc.ls_calls == []
 
+    @pytest.mark.parametrize("background", [True, False])
+    def test_task_id_logged(self, run_cp, capsys, background):
+        run_cp(background=background)
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert "transfer queued (ID: task-1)" in err
+
+    @pytest.mark.parametrize("background", [True, False])
+    def test_quiet_hides_task_id(self, run_cp, capsys, background):
+        run_cp("-q", background=background)
+        assert capsys.readouterr() == ("", "")
+
+    @pytest.mark.parametrize("background", [True, False])
+    @pytest.mark.parametrize("args", [[], ["-q"]])
+    def test_parsable_prints_only_task_id(self, run_cp, capsys, args, background):
+        run_cp("--parsable", *args, background=background)
+        out, err = capsys.readouterr()
+        assert out == "task-1\n"
+        assert "task-1" not in err
+
+    @pytest.mark.parametrize(
+        "args, shown", [([], True), (["-q"], False), (["--parsable"], False)]
+    )
+    def test_progress_on_terminal(self, run_cp, monkeypatch, capsys, args, shown):
+        monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+        run_cp(*args, background=False)
+        assert ("waiting for transfer" in capsys.readouterr().out) == shown
+
     def test_empty_dirs_created_before_submit(self, run_cp):
         tc = run_cp("--include", "/logs/run1.log", "--include", "/empty/x")
         assert f"{DST}/empty" in tc.existing
@@ -168,7 +201,9 @@ class TestMain:
         tc = run_cp("--include", "/missing/x")
         assert DST in tc.existing
         assert tc.submitted == []
-        assert "no files match the filters" in capsys.readouterr().err
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert "no files match the filters" in err
 
     def test_dry_run_short_flag(self, run_cp, capsys):
         tc = run_cp("-n", "--include", "/PHerc000*/PGS/**")

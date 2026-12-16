@@ -37,6 +37,27 @@ _COMMANDS = (
         "add_arguments",
         "run",
     ),
+    (
+        "listtransfers",
+        "List your active transfers",
+        "educelab.globus.transfers",
+        None,
+        "run_list",
+    ),
+    (
+        "status",
+        "Show the status of a transfer, including a finished one",
+        "educelab.globus.transfers",
+        "add_status_arguments",
+        "run_status",
+    ),
+    (
+        "cancel",
+        "Cancel active transfers",
+        "educelab.globus.transfers",
+        "add_cancel_arguments",
+        "run_cancel",
+    ),
 )
 
 

@@ -98,6 +98,11 @@ def add_arguments(parser):
         help="Background mode: Exit immediately after submitting the transfer task",
     )
     tx_opts.add_argument(
+        "--parsable",
+        action="store_true",
+        help="Print only the task ID to stdout once the transfer is submitted",
+    )
+    tx_opts.add_argument(
         "--notify-success",
         default=False,
         action=argparse.BooleanOptionalAction,
@@ -296,14 +301,18 @@ def run(args, parser):
             )
         sys.exit(1)
     task_id = task["task_id"]
-    logger.info(f"successfully submitted transfer task: {task_id}")
+    if args.parsable:
+        # Flush so the ID isn't lost if this process dies while waiting.
+        print(task_id, flush=True)
+    else:
+        logger.info(f"transfer queued (ID: {task_id})")
 
     if args.background:
         return
 
     # wait for completion
     logger.info("waiting for transfer to complete...")
-    use_progress = sys.stdout.isatty()
+    use_progress = sys.stdout.isatty() and not (args.quiet or args.parsable)
     while True:
         try:
             task_info = tc.get_task(task_id)

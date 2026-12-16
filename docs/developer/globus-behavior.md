@@ -23,6 +23,39 @@ real endpoints; record the date when adding or re-checking one.
 - A user can have at most 3 active tasks. `el-globus copy` always submits a
   single task and never splits an oversized one.
 
+## `task_list`
+
+- `status` is `ACTIVE` or `INACTIVE` until a task finishes. `INACTIVE` means
+  it is stalled until the user acts, e.g. because credentials expired.
+  `el-globus listtransfers` shows both.
+- `nice_status` gives detail on an unfinished task: `OK`, `Queued`, or an error
+  code such as `PERMISSION_DENIED` while Globus keeps retrying. It is null on
+  finished tasks *(null on finished tasks verified 2026-12-16)*.
+- **`source_base_path` and `destination_base_path` are null for tasks submitted
+  by `el-globus copy`.** Some other tasks have them, percent-encoded, so
+  `listtransfers` doesn't show paths. *(verified 2026-12-16)*
+- It needs only the Transfer scope, so `listtransfers` logs in without probing
+  any endpoint. *(verified 2026-12-16)*
+
+## `get_task`
+
+- Finished tasks can still be looked up. *(verified 2026-12-16)*
+- A canceled task has `status` `FAILED` and a `fatal_error` with code
+  `CANCELED`. `el-globus status` shows the code so a cancel can be told apart
+  from a failure. *(verified 2026-12-16)*
+
+## `cancel_task`
+
+The result's `code` says what happened, and `el-globus cancel` reports each one
+differently:
+
+- `Canceled`: the task was canceled.
+- `CancelAccepted`: the request was received, but the task hasn't stopped yet.
+- `TaskComplete`: the task had already finished. This is a success response,
+  not an error. *(verified 2026-12-16)*
+
+An unknown task ID raises a `TransferAPIError`. *(verified 2026-12-16)*
+
 ## `operation_ls`
 
 - Results are paged. A single call returns at most 100,000 entries, so large

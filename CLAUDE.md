@@ -27,8 +27,9 @@ A namespace package `educelab.globus` (src layout; `src/educelab/` must stay emp
 - `el-globus config` (interactive editor), `el-globus config check [--fix]` and `el-globus listendpoints` → `config.py`: reads and writes `~/.globuscp/config.toml` (named endpoints, each with a `uuid` and optional `basedir`). The interactive editor uses prompt-toolkit. `_read_config()` only requires tables of strings (so the editor can open an incomplete entry); `_load_config()`, behind the public accessors, also requires a `uuid` and returns endpoints sorted. Both raise `ConfigError`, which `_cli.run_command` turns into an error message and exit 1. `_save_config()` always writes the file sorted.
 - `el-globus login` → `login.py`: a `globus_sdk` v4 `UserApp` with a JSON token store at `~/.globuscp/tokenstore.json`. `login(uuids)` returns a `TransferClient` after probing each endpoint. It handles consent and session/MFA requirements by logging in again with the extra auth params. Over SSH it falls back to a headless (no-browser) flow.
 - `el-globus copy` → `cp/main.py`: argument parsing and wiring. It resolves `endpoint:path` against the endpoint's `basedir`, stats the source, then builds and submits one `TransferData` task and polls it for progress unless `--background` is set.
+- `el-globus listtransfers`, `el-globus status <task-id>` and `el-globus cancel <task-id>...` → `transfers.py`: list the user's `ACTIVE` and `INACTIVE` transfer tasks (one line each on stdout), show one task (finished or not), and cancel tasks by ID. All call `login([])` so offline endpoints don't matter.
 
-All entry points call `_cli.setup_logging()`, which configures the `educelab.globus` logger. Logs go to stderr. Dry-run output goes to stdout.
+All entry points call `_cli.setup_logging()`, which configures the `educelab.globus` logger. Logs go to stderr. Dry-run output, `listtransfers` and `status` output, and the bare task ID from `copy --parsable` go to stdout.
 
 ### Filtering (`cp/filters.py`, `cp/plan.py`)
 
