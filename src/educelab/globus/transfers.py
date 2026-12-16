@@ -7,7 +7,7 @@ from uuid import UUID
 import globus_sdk
 
 from educelab import globus
-from educelab.globus._cli import REQUEST_ERRORS
+from educelab.globus._cli import REQUEST_ERRORS, request_error_text
 from educelab.globus.cp.main import _UNFINISHED, _fmt_bytes
 
 
@@ -207,7 +207,7 @@ def run_cancel(args, parser):
         try:
             code = tc.cancel_task(task_id)["code"]
         except REQUEST_ERRORS as e:
-            logger.error(f"failed to cancel {task_id}: {e.message}")
+            logger.error(f"failed to cancel {task_id}: {request_error_text(e)}")
             failed = True
             continue
         if code == "TaskComplete":

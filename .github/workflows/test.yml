@@ -55,3 +55,24 @@ jobs:
 
       - name: Run pytest
         run: pytest -v
+
+  oldest-sdk:
+    name: Oldest supported globus-sdk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # Keep in step with the globus-sdk minimum in pyproject.toml.
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . --group dev "globus-sdk==4.0.0"
+
+      - name: Run pytest
+        run: pytest -v

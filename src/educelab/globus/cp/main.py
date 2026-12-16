@@ -11,7 +11,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 import globus_sdk
 
 from educelab import globus
-from educelab.globus._cli import REQUEST_ERRORS, run_legacy
+from educelab.globus._cli import REQUEST_ERRORS, request_error_text, run_legacy
 from educelab.globus.cp.filters import Filter, FilterError, add_filter_arguments
 from educelab.globus.cp.plan import Plan, build_plan, format_plan, mkdir_p, walk_files
 
@@ -96,7 +96,7 @@ def _wait(tc, task_id, use_progress):
         except REQUEST_ERRORS as e:
             if use_progress:
                 _clear_progress()
-            logger.warning(f"error polling task status: {e.message}")
+            logger.warning(f"error polling task status: {request_error_text(e)}")
             time.sleep(5)
             continue
 
@@ -106,7 +106,7 @@ def _wait(tc, task_id, use_progress):
                     task_id, query_params={"filter": "is_error:1"}
                 )["DATA"]
             except REQUEST_ERRORS as e:
-                logger.debug(f"error fetching task events: {e.message}")
+                logger.debug(f"error fetching task events: {request_error_text(e)}")
                 task_events = []
 
             if task_events:
@@ -126,8 +126,11 @@ def _wait(tc, task_id, use_progress):
                 logger.error(f"transfer failed. {err_desc}{err_path}")
                 try:
                     tc.cancel_task(task_id)
-                except REQUEST_ERRORS:
-                    pass
+                except REQUEST_ERRORS as e:
+                    logger.warning(
+                        f"could not cancel the transfer, so it may still be running "
+                        f"on Globus (ID: {task_id}): {request_error_text(e)}"
+                    )
                 sys.exit(1)
 
         inactive = task_info["status"] == "INACTIVE"
@@ -377,6 +380,12 @@ def run(args, parser):
                 f"with --dry-run"
             )
         sys.exit(1)
+    except (globus_sdk.NetworkError, KeyboardInterrupt):
+        # Globus may have accepted the task even though no reply arrived.
+        logger.warning(
+            "the transfer may have been submitted; check 'el-globus listtransfers'"
+        )
+        raise
     task_id = task["task_id"]
     if args.parsable:
         # Flush so the ID isn't lost if this process dies while waiting.
@@ -399,6 +408,14 @@ def run(args, parser):
             f"stopped waiting, but the transfer continues on Globus (ID: {task_id})"
         )
         sys.exit(130)
+    except globus_sdk.GlobusError:
+        # e.g. the saved login expired; run_command() reports the error itself
+        if use_progress:
+            print(flush=True)
+        logger.warning(
+            f"can't check the transfer, but it continues on Globus (ID: {task_id})"
+        )
+        raise
 
 
 def main():

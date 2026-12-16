@@ -8,7 +8,7 @@ import pytest
 from educelab import globus
 from educelab.globus import cli
 from educelab.globus.cp.main import _fmt_bytes, resolve_path, to_posix_path
-from filter_helpers import DST, EP, SRC, FakeTransferClient
+from filter_helpers import DST, EP, SRC, FakeTransferClient, api_error
 
 # ---------------------------------------------------------------------------
 # to_posix_path
@@ -220,6 +220,50 @@ class TestMain:
             run_cp(*args, background=False)
         assert e.value.code == 130
         assert "transfer continues on Globus (ID: task-1)" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("args", [[], ["-q"], ["--parsable"]])
+    def test_login_error_while_waiting_gives_id(
+        self, run_cp, monkeypatch, capsys, args
+    ):
+        expired = api_error("invalid_grant", "expired", 400, globus_sdk.AuthAPIError)
+        monkeypatch.setattr(CpTransferClient, "get_task", Mock(side_effect=expired))
+        with pytest.raises(SystemExit) as e:
+            run_cp(*args, background=False)
+        assert e.value.code == 1
+        err = capsys.readouterr().err
+        assert "continues on Globus (ID: task-1)" in err
+        assert "Globus login failed: expired" in err
+
+    def test_failed_cancel_warns_with_id(self, run_cp, monkeypatch, capsys):
+        lost = globus_sdk.GlobusConnectionError("offline", OSError())
+        stubs = {
+            "get_task": Mock(return_value={"status": "ACTIVE"}),
+            "task_event_list": Mock(return_value={"DATA": [{"description": "bad"}]}),
+            "cancel_task": Mock(side_effect=lost),
+        }
+        for name, stub in stubs.items():
+            monkeypatch.setattr(CpTransferClient, name, stub, raising=False)
+        with pytest.raises(SystemExit) as e:
+            run_cp(background=False)
+        assert e.value.code == 1
+        err = capsys.readouterr().err
+        assert "may still be running on Globus (ID: task-1): offline" in err
+
+    @pytest.mark.parametrize(
+        "error, code",
+        [
+            (globus_sdk.GlobusTimeoutError("timed out", OSError()), 1),
+            (KeyboardInterrupt, 130),
+        ],
+    )
+    def test_no_reply_to_submit(self, run_cp, monkeypatch, capsys, error, code):
+        monkeypatch.setattr(
+            CpTransferClient, "submit_transfer", Mock(side_effect=error)
+        )
+        with pytest.raises(SystemExit) as e:
+            run_cp()
+        assert e.value.code == code
+        assert "may have been submitted" in capsys.readouterr().err
 
     def test_interrupted_before_submit(self, run_cp, monkeypatch, capsys):
         monkeypatch.setattr(globus, "login", Mock(side_effect=KeyboardInterrupt))

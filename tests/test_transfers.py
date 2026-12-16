@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 import globus_sdk
 import pytest
+from globus_sdk.login_flows import CommandLineLoginFlowEOFError, LocalServerLoginError
+from globus_sdk.token_storage import TokenValidationError
 
 from educelab import globus
 from educelab.globus import cli
@@ -259,3 +261,14 @@ def test_request_error(env, capsys, argv, error, expected):
         cli.main(argv)
     assert e.value.code == 1
     assert expected in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "cls", [CommandLineLoginFlowEOFError, LocalServerLoginError, TokenValidationError]
+)
+def test_unfinished_login(env, monkeypatch, capsys, cls):
+    monkeypatch.setattr(globus, "login", MagicMock(side_effect=cls("no code")))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["listtransfers"])
+    assert e.value.code == 1
+    assert "Globus login failed: no code" in capsys.readouterr().err

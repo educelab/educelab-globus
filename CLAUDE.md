@@ -16,7 +16,7 @@ python -m build                     # sdist + wheel
 ```
 
 Docs are Sphinx under `docs/` (built by Read the Docs).
-CI (`.github/workflows/test.yml`) runs `ruff check` and `ruff format --check`, then `pytest` on Ubuntu, macOS and Windows with Python 3.11–3.14, so keep path handling portable. It uses pip, not uv. When changing supported Python versions, update the matrix, `requires-python` and the classifiers together. `publish.yml` publishes to PyPI on a `v*` tag.
+CI (`.github/workflows/test.yml`) runs `ruff check` and `ruff format --check`, then `pytest` on Ubuntu, macOS and Windows with Python 3.11–3.14, so keep path handling portable. One more job runs `pytest` on the oldest supported `globus-sdk`; update its pin when changing the minimum in `pyproject.toml`. It uses pip, not uv. When changing supported Python versions, update the matrix, `requires-python` and the classifiers together. `publish.yml` publishes to PyPI on a `v*` tag.
 
 All packaging metadata lives in `pyproject.toml` (PEP 621, setuptools); there is no `setup.cfg` or `requirements.txt`. The version is set there and read back as `__version__` via `importlib.metadata`. Runtime dependencies go in `[project] dependencies`, dev tools in `[dependency-groups] dev`. The package ships a `py.typed` marker.
 
@@ -29,7 +29,7 @@ A namespace package `educelab.globus` (src layout; `src/educelab/` must stay emp
 - `el-globus copy` → `cp/main.py`: argument parsing and wiring. It resolves `endpoint:path` against the endpoint's `basedir`, stats the source, then builds and submits one `TransferData` task and polls it for progress unless `--background` is set.
 - `el-globus listtransfers`, `el-globus status <task-id>` and `el-globus cancel <task-id>...` → `transfers.py`: list the user's `ACTIVE` and `INACTIVE` transfer tasks (one line each on stdout), show one task (finished or not), and cancel tasks by ID. All call `login([])` so offline endpoints don't matter.
 
-All entry points call `_cli.setup_logging()`, which configures the `educelab.globus` logger. `_cli.run_command()` reports login (`AuthAPIError`) and connection (`NetworkError`) errors and exits 1, so subcommands only catch those to continue or add context. Logs go to stderr. Dry-run output, `listtransfers` and `status` output, and the bare task ID from `copy --parsable` go to stdout.
+All entry points call `_cli.setup_logging()`, which configures the `educelab.globus` logger. `_cli.run_command()` reports login (`AuthAPIError`, or a login that did not finish) and connection (`NetworkError`) errors and exits 1, so subcommands only catch those to continue or add context. Logs go to stderr. Dry-run output, `listtransfers` and `status` output, and the bare task ID from `copy --parsable` go to stdout.
 
 ### Filtering (`cp/filters.py`, `cp/plan.py`)
 

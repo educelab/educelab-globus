@@ -4,9 +4,18 @@ import os
 import sys
 
 import globus_sdk
+from globus_sdk.login_flows import CommandLineLoginFlowEOFError, LocalServerLoginError
+from globus_sdk.token_storage import TokenValidationError
 
 # Failed requests: an error from Globus, or no response at all.
 REQUEST_ERRORS = (globus_sdk.TransferAPIError, globus_sdk.NetworkError)
+
+# Logins that didn't finish: no terminal, access denied or a different identity.
+_LOGIN_ERRORS = (
+    CommandLineLoginFlowEOFError,
+    LocalServerLoginError,
+    TokenValidationError,
+)
 
 _LEVEL_COLORS = {
     logging.DEBUG: "\033[36m",  # cyan
@@ -18,6 +27,12 @@ _LEVEL_COLORS = {
 _RESET = "\033[0m"
 # Width of the longest bracketed level name we render: '[warning]' = 9 chars.
 _LABEL_WIDTH = 9
+
+
+def request_error_text(err):
+    """Return a short description of one of the ``REQUEST_ERRORS``."""
+    # NetworkError has no message attribute before globus-sdk 4.10.
+    return getattr(err, "message", None) or str(err)
 
 
 def _use_color(stream):
@@ -115,8 +130,10 @@ def run_command(run, args, parser):
         msg = str(e)
     except globus_sdk.AuthAPIError as e:
         msg = f"Globus login failed: {e.message} (try 'el-globus login --force')"
+    except _LOGIN_ERRORS as e:
+        msg = f"Globus login failed: {e}"
     except globus_sdk.NetworkError as e:
-        msg = f"could not reach Globus: {e.message}"
+        msg = f"could not reach Globus: {request_error_text(e)}"
     except KeyboardInterrupt:
         sys.exit(130)
     logging.getLogger("educelab.globus").error(msg)
