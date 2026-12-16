@@ -1,16 +1,18 @@
 import logging
 import os
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 from uuid import UUID
 
 import globus_sdk
 from globus_sdk.gare import GlobusAuthorizationParameters
 from globus_sdk.globus_app import GlobusAppConfig, UserApp
-from globus_sdk.login_flows import LocalServerEnvironmentalLoginError
+from globus_sdk.login_flows import (
+    CommandLineLoginFlowManager,
+    LocalServerEnvironmentalLoginError,
+)
 from globus_sdk.token_storage import JSONTokenStorage
-from prompt_toolkit import HTML
-from prompt_toolkit import print_formatted_text as print_fmt
 
 from educelab.globus import config
 from educelab.globus._cli import run_legacy
@@ -30,11 +32,19 @@ def _is_remote_session():
     return bool(os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"))
 
 
+class _StderrLoginFlow(CommandLineLoginFlowManager):
+    """Command-line login that prompts on stderr, keeping stdout for results."""
+
+    def run_login_flow(self, auth_parameters):
+        with redirect_stdout(sys.stderr):
+            return super().run_login_flow(auth_parameters)
+
+
 def _make_app(browser=True):
     # Set on the app so re-logins the SDK starts itself use the same flow
     if browser and _is_remote_session():
         browser = False
-    flow = "local-server" if browser else "command-line"
+    flow = "local-server" if browser else _StderrLoginFlow
     return UserApp(
         app_name=_APP_NAME,
         client_id=_CLIENT_ID,
@@ -51,13 +61,12 @@ def _app_login(app, force=False, auth_params=None):
     try:
         app.login(force=force, auth_params=auth_params)
     except LocalServerEnvironmentalLoginError:
-        print_fmt(
-            HTML(
-                "<ansiyellow>Browser unavailable; falling back to "
-                "command-line login.</ansiyellow>"
-            )
+        logging.getLogger(__name__).warning(
+            "browser unavailable; falling back to command-line login."
         )
-        _make_app(browser=False).login(force=True, auth_params=auth_params)
+        fallback = _make_app(browser=False)
+        fallback.add_scope_requirements(app.scope_requirements)
+        fallback.login(force=True, auth_params=auth_params)
 
 
 def test_endpoints(tc, endpoint_uuids, ignore_offline=False):
@@ -150,9 +159,11 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
         If any endpoint could not be authorized after the retry budget is
         exhausted (e.g. user did not satisfy a session requirement).
     """
+    logger = logging.getLogger(__name__)
     app = _make_app(browser=browser)
-    _app_login(app, force=force)
+    # Create the client first so this login also requests the Transfer scope.
     tc = globus_sdk.TransferClient(app=app)
+    _app_login(app, force=force)
 
     # try five times to acquire all needed scopes / session credentials
     success = True
@@ -164,12 +175,7 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
             )
         except globus_sdk.AuthAPIError as err:
             if err.raw_json and err.raw_json.get("error") == "invalid_grant":
-                print_fmt(
-                    HTML(
-                        "<ansiyellow>Stored tokens are no longer valid. "
-                        "Please login again.</ansiyellow>"
-                    )
-                )
+                logger.warning("stored tokens are no longer valid. Please login again.")
                 _app_login(app, force=True)
                 tc = globus_sdk.TransferClient(app=app)
                 continue
@@ -203,7 +209,7 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
                 raise RuntimeError("; ".join(detail))
             last_auth_sig = sig
 
-            msg = f"Endpoint {ap_endpoint} requires specific session credentials."
+            msg = f"endpoint {ap_endpoint} requires specific session credentials."
             if auth_params.session_required_single_domain:
                 domains = ", ".join(auth_params.session_required_single_domain)
                 msg += f" Required identity domain(s): {domains}."
@@ -211,18 +217,12 @@ def login(endpoint_uuids, force=False, ignore_offline=False, browser=True):
                 msg += " MFA required."
             if auth_params.session_message:
                 msg += f" ({auth_params.session_message})"
-            print_fmt(HTML(f"<ansiyellow>{msg} Please login again.</ansiyellow>"))
+            logger.warning(f"{msg} Please login again.")
             _app_login(app, force=True, auth_params=auth_params)
         else:
             last_auth_sig = None
-            print_fmt(
-                HTML(
-                    "<ansiyellow>Endpoints require additional scopes. "
-                    "Please login again.</ansiyellow>"
-                )
-            )
+            logger.warning("endpoints require additional scopes. Please login again.")
             _app_login(app)
-        print()
     if not success:
         raise RuntimeError("Failed to login to all Globus endpoints")
     return tc

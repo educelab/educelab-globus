@@ -4,7 +4,7 @@ from importlib import import_module
 
 import pytest
 
-from educelab.globus import cli, config
+from educelab.globus import cli, config, transfers
 from educelab.globus.cp import main as cp
 
 login = import_module("educelab.globus.login")
@@ -16,6 +16,9 @@ _RUNNERS = [
     (config, "_run_legacy_config"),
     (login, "run"),
     (cp, "run"),
+    (transfers, "run_list"),
+    (transfers, "run_status"),
+    (transfers, "run_cancel"),
 ]
 
 
@@ -48,6 +51,15 @@ class TestDispatch:
             (["listendpoints", "--long"], "educelab.globus.config.run_list"),
             (["login", "--force"], "educelab.globus.login.run"),
             (["copy", "a:x", "b:y"], "educelab.globus.cp.main.run"),
+            (["listtransfers"], "educelab.globus.transfers.run_list"),
+            (
+                ["status", "16fd2706-8baf-433b-82eb-8c7fada847da"],
+                "educelab.globus.transfers.run_status",
+            ),
+            (
+                ["cancel", "16fd2706-8baf-433b-82eb-8c7fada847da"],
+                "educelab.globus.transfers.run_cancel",
+            ),
         ],
     )
     def test_subcommand_runs(self, calls, argv, runner):

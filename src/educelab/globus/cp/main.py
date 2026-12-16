@@ -11,9 +11,12 @@ from pathlib import PurePosixPath, PureWindowsPath
 import globus_sdk
 
 from educelab import globus
-from educelab.globus._cli import run_legacy
+from educelab.globus._cli import REQUEST_ERRORS, request_error_text, run_legacy
 from educelab.globus.cp.filters import Filter, FilterError, add_filter_arguments
 from educelab.globus.cp.plan import Plan, build_plan, format_plan, mkdir_p, walk_files
+
+# INACTIVE tasks are stalled, not finished, e.g. waiting for a new login.
+_UNFINISHED = ("ACTIVE", "INACTIVE")
 
 
 def to_posix_path(path):
@@ -77,6 +80,83 @@ def _print_progress(task_info):
     print(f"\r{line:<{cols}}", end="", flush=True)
 
 
+def _clear_progress():
+    """Blank the progress line so a log message can take its place."""
+    cols = shutil.get_terminal_size().columns
+    print(f"\r{'':<{cols}}\r", end="", flush=True)
+
+
+def _wait(tc, task_id, use_progress):
+    """Poll a transfer until it finishes, exiting 1 if it fails."""
+    logger = logging.getLogger(__name__)
+    was_inactive = False
+    while True:
+        try:
+            task_info = tc.get_task(task_id)
+        except REQUEST_ERRORS as e:
+            if use_progress:
+                _clear_progress()
+            logger.warning(f"error polling task status: {request_error_text(e)}")
+            time.sleep(5)
+            continue
+
+        if task_info["status"] == "ACTIVE":
+            try:
+                task_events = tc.task_event_list(
+                    task_id, query_params={"filter": "is_error:1"}
+                )["DATA"]
+            except REQUEST_ERRORS as e:
+                logger.debug(f"error fetching task events: {request_error_text(e)}")
+                task_events = []
+
+            if task_events:
+                if use_progress:
+                    print(flush=True)
+                logger.debug(task_events)
+                ev = task_events[0]
+                err_desc = ev.get("description", "unknown error")
+                err_path = ""
+                try:
+                    details = json.loads(ev.get("details", "{}"))
+                    path = details["context"][0].get("path")
+                    if path:
+                        err_path = f": '{path}'"
+                except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                    pass
+                logger.error(f"transfer failed. {err_desc}{err_path}")
+                try:
+                    tc.cancel_task(task_id)
+                except REQUEST_ERRORS as e:
+                    logger.warning(
+                        f"could not cancel the transfer, so it may still be running "
+                        f"on Globus (ID: {task_id}): {request_error_text(e)}"
+                    )
+                sys.exit(1)
+
+        inactive = task_info["status"] == "INACTIVE"
+        if use_progress:
+            _print_progress(task_info)
+        elif inactive and not was_inactive:
+            logger.warning(
+                f"transfer paused (INACTIVE), check the Globus web app: {task_id}"
+            )
+        was_inactive = inactive
+
+        if task_info["status"] not in _UNFINISHED:
+            break
+
+        time.sleep(5)
+
+    if use_progress:
+        print(flush=True)
+    if task_info["status"] == "FAILED":
+        fatal = task_info.get("fatal_error") or {}
+        err_desc = fatal.get("description", "unknown error")
+        logger.error(f"transfer task failed: {err_desc}")
+        sys.exit(1)
+    logger.info("done.")
+
+
 def add_arguments(parser):
     parser.add_argument(
         "src",
@@ -96,6 +176,11 @@ def add_arguments(parser):
         "-b",
         action="store_true",
         help="Background mode: Exit immediately after submitting the transfer task",
+    )
+    tx_opts.add_argument(
+        "--parsable",
+        action="store_true",
+        help="Print only the task ID to stdout once the transfer is submitted",
     )
     tx_opts.add_argument(
         "--notify-success",
@@ -295,69 +380,42 @@ def run(args, parser):
                 f"with --dry-run"
             )
         sys.exit(1)
+    except (globus_sdk.NetworkError, KeyboardInterrupt):
+        # Globus may have accepted the task even though no reply arrived.
+        logger.warning(
+            "the transfer may have been submitted; check 'el-globus listtransfers'"
+        )
+        raise
     task_id = task["task_id"]
-    logger.info(f"successfully submitted transfer task: {task_id}")
+    if args.parsable:
+        # Flush so the ID isn't lost if this process dies while waiting.
+        print(task_id, flush=True)
+    else:
+        logger.info(f"transfer queued (ID: {task_id})")
 
     if args.background:
         return
 
     # wait for completion
     logger.info("waiting for transfer to complete...")
-    use_progress = sys.stdout.isatty()
-    while True:
-        try:
-            task_info = tc.get_task(task_id)
-        except globus_sdk.TransferAPIError as e:
-            logger.warning(f"error polling task status: {e.message}")
-            time.sleep(5)
-            continue
-
-        if task_info["status"] == "ACTIVE":
-            try:
-                task_events = tc.task_event_list(
-                    task_id, query_params={"filter": "is_error:1"}
-                )["DATA"]
-            except globus_sdk.TransferAPIError as e:
-                logger.debug(f"error fetching task events: {e.message}")
-                task_events = []
-
-            if task_events:
-                if use_progress:
-                    print(flush=True)
-                logger.debug(task_events)
-                ev = task_events[0]
-                err_desc = ev.get("description", "unknown error")
-                err_path = ""
-                try:
-                    details = json.loads(ev.get("details", "{}"))
-                    path = details["context"][0].get("path")
-                    if path:
-                        err_path = f": '{path}'"
-                except (json.JSONDecodeError, KeyError, IndexError, TypeError):
-                    pass
-                logger.error(f"transfer failed. {err_desc}{err_path}")
-                try:
-                    tc.cancel_task(task_id)
-                except globus_sdk.TransferAPIError:
-                    pass
-                sys.exit(1)
-
+    use_progress = sys.stdout.isatty() and not (args.quiet or args.parsable)
+    try:
+        _wait(tc, task_id, use_progress)
+    except KeyboardInterrupt:
         if use_progress:
-            _print_progress(task_info)
-
-        if task_info["status"] not in ("ACTIVE", "INACTIVE"):
-            break
-
-        time.sleep(5)
-
-    if use_progress:
-        print(flush=True)
-    if task_info["status"] == "FAILED":
-        fatal = task_info.get("fatal_error") or {}
-        err_desc = fatal.get("description", "unknown error")
-        logger.error(f"transfer task failed: {err_desc}")
-        sys.exit(1)
-    logger.info("done.")
+            print(flush=True)
+        logger.warning(
+            f"stopped waiting, but the transfer continues on Globus (ID: {task_id})"
+        )
+        sys.exit(130)
+    except globus_sdk.GlobusError:
+        # e.g. the saved login expired; run_command() reports the error itself
+        if use_progress:
+            print(flush=True)
+        logger.warning(
+            f"can't check the transfer, but it continues on Globus (ID: {task_id})"
+        )
+        raise
 
 
 def main():

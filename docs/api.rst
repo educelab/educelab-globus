@@ -39,6 +39,13 @@ educelab.globus.login
    :members:
    :show-inheritance:
 
+educelab.globus.transfers
+-------------------------
+
+.. automodule:: educelab.globus.transfers
+   :members:
+   :show-inheritance:
+
 educelab.globus.cp.main
 -----------------------
 

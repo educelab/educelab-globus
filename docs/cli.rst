@@ -1,8 +1,9 @@
 Command-line reference
 ======================
 
-``educelab-globus`` installs a single ``el-globus`` command with four
-subcommands: ``config``, ``listendpoints``, ``login`` and ``copy``.
+``educelab-globus`` installs a single ``el-globus`` command with seven
+subcommands: ``config``, ``listendpoints``, ``login``, ``copy``,
+``listtransfers``, ``status`` and ``cancel``.
 Run ``el-globus <command> --help`` for a summary of a subcommand's options.
 ``python -m educelab.globus`` works the same as ``el-globus``.
 
@@ -133,6 +134,13 @@ Copy a file or directory between two configured endpoints.
 Paths may be absolute or relative to the endpoint's configured ``basedir``.
 Missing destination directories, including parents, are created.
 
+Once the transfer is submitted, its task ID is logged to stderr:
+``transfer queued (ID: ...)``. The transfer runs on Globus, so it continues
+even if ``el-globus copy`` is interrupted with Ctrl-C, which exits with status
+130. If the connection drops, ``el-globus copy`` keeps trying until it's back,
+with no time limit. Use the ID with
+``el-globus status`` to see how it went, or ``el-globus cancel`` to stop it.
+
 Options
 ~~~~~~~
 
@@ -142,6 +150,13 @@ Options
 ``--background``, ``-b``
     Submit the transfer and exit immediately. Otherwise, the command polls
     until the transfer completes and reports progress.
+
+``--parsable``
+    Print only the task ID to stdout, for use in scripts. It is printed as
+    soon as the transfer is submitted, with or without ``--background``, and
+    replaces the ``transfer queued`` message and the progress display. Other
+    messages still go to stderr; add ``--quiet`` to hide all but warnings and
+    errors. Nothing is printed if there was nothing to transfer.
 
 ``--sync-level {exists,size,mtime,checksum}``
     Only transfer files whose destination does not match the source under
@@ -235,3 +250,65 @@ Differences from rclone:
 - ``--ignore-case``, ``--min-size``/``--max-size``,
   ``--min-age``/``--max-age``, ``--max-depth`` and ``--exclude-if-present``
   are not supported yet.
+
+el-globus listtransfers
+-----------------------
+
+List your transfers that haven't finished, oldest first, one per line. This
+includes transfers started elsewhere, such as in the Globus web app. If there
+are none, nothing is printed to stdout and a note is logged to stderr.
+
+.. code-block:: shell
+
+   el-globus listtransfers
+
+Each line shows:
+
+- the task ID, which ``el-globus status`` and ``el-globus cancel`` take
+- the status: ``ACTIVE``, or ``INACTIVE`` if the transfer is stalled until you
+  act, e.g. by logging in again. Any further detail from Globus follows in
+  parentheses, such as ``ACTIVE (Queued)`` or ``ACTIVE (PERMISSION_DENIED)``.
+- files done out of files found so far, counting files skipped by
+  ``--sync-level`` as done
+- the amount of data transferred and the average speed
+- the source and destination endpoints
+- the label
+
+Endpoints are shown by their configured name. An endpoint that isn't in the
+config file, or that has several names there, is shown by its Globus display
+name. Source and destination paths aren't shown because Globus doesn't report
+them for transfers started by ``el-globus copy``; use ``--label`` to tell
+transfers apart.
+
+el-globus status
+----------------
+
+Show the status of one transfer by task ID, whether or not it has finished.
+Get the ID from ``el-globus copy`` or ``el-globus listtransfers``.
+
+.. code-block:: shell
+
+   el-globus status 5a6f1c9e-0d0b-4c55-9f0e-2f6f6f0b7c11
+
+The status is ``ACTIVE`` or ``INACTIVE`` as in ``el-globus listtransfers``, or
+``SUCCEEDED`` or ``FAILED`` once the transfer has finished. A canceled transfer
+is shown as ``FAILED (CANCELED)``. The command exits with status 0 whenever the
+lookup works, even if the transfer failed.
+
+el-globus cancel
+----------------
+
+Cancel one or more active transfers by task ID. Get the ID from
+``el-globus copy`` or ``el-globus listtransfers``.
+
+.. code-block:: shell
+
+   el-globus cancel 5a6f1c9e-0d0b-4c55-9f0e-2f6f6f0b7c11
+
+   # start a transfer, then cancel it
+   id=$(el-globus copy --background --parsable src:data/ dst:data/)
+   el-globus cancel "$id"
+
+Files already copied stay at the destination. A transfer that has already
+finished is left alone, with a warning. If a transfer can't be canceled, the
+rest are still tried and the command exits with status 1.

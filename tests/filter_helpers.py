@@ -69,14 +69,14 @@ DST = "/dst/root"
 EP = "src-uuid"
 
 
-def api_error(code, message, status=502):
+def api_error(code, message, status=502, cls=globus_sdk.TransferAPIError):
     r = requests.Response()
     r.status_code = status
     r._content = json.dumps({"code": code, "message": message}).encode()
     r.headers["Content-Type"] = "application/json"
     r.request = requests.Request("POST", "https://example.org/x").prepare()
     r.url = r.request.url
-    return globus_sdk.TransferAPIError(r)
+    return cls(r)
 
 
 class FakeTransferClient:

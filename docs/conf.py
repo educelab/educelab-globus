@@ -17,7 +17,7 @@ copyright = "2026, EduceLab"
 try:
     release = _pkg_version("educelab-globus")
 except PackageNotFoundError:
-    release = "1.2.0"
+    release = "1.3.0"
 version = ".".join(release.split(".")[:2])
 
 extensions = [
