@@ -1,3 +1,4 @@
+import sys
 from pathlib import PurePosixPath
 from unittest.mock import Mock
 
@@ -209,6 +210,37 @@ class TestMain:
         err = capsys.readouterr().err
         assert "error polling task status: offline" in err
         assert "done." in err
+
+    @pytest.mark.parametrize("args", [[], ["-q"], ["--parsable"]])
+    def test_interrupted_wait_gives_id(self, run_cp, monkeypatch, capsys, args):
+        monkeypatch.setattr(
+            CpTransferClient, "get_task", Mock(side_effect=KeyboardInterrupt)
+        )
+        with pytest.raises(SystemExit) as e:
+            run_cp(*args, background=False)
+        assert e.value.code == 130
+        assert "transfer continues on Globus (ID: task-1)" in capsys.readouterr().err
+
+    def test_interrupted_before_submit(self, run_cp, monkeypatch, capsys):
+        monkeypatch.setattr(globus, "login", Mock(side_effect=KeyboardInterrupt))
+        with pytest.raises(SystemExit) as e:
+            run_cp()
+        assert e.value.code == 130
+        assert "continues on Globus" not in capsys.readouterr().err
+
+    def test_poll_warning_replaces_progress_line(self, run_cp, monkeypatch, capsys):
+        lost = globus_sdk.GlobusConnectionError("offline", OSError())
+        polls = [{"status": "INACTIVE"}, lost, {"status": "SUCCEEDED"}]
+        monkeypatch.setattr(CpTransferClient, "get_task", Mock(side_effect=polls))
+        monkeypatch.setattr("time.sleep", lambda _: None)
+        monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+        monkeypatch.setenv("NO_COLOR", "1")
+        # Send logs to stdout too, to see both in the order a terminal would.
+        monkeypatch.setattr("sys.stderr", sys.stdout)
+        run_cp(background=False)
+        before, _ = capsys.readouterr().out.split("[warning]")
+        assert "Transfer paused" in before
+        assert before.endswith(" \r")
 
     @pytest.mark.parametrize(
         "args, shown", [([], True), (["-q"], False), (["--parsable"], False)]

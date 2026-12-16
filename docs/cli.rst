@@ -136,7 +136,9 @@ Missing destination directories, including parents, are created.
 
 Once the transfer is submitted, its task ID is logged to stderr:
 ``transfer queued (ID: ...)``. The transfer runs on Globus, so it continues
-even if ``el-globus copy`` is interrupted. Use the ID with
+even if ``el-globus copy`` is interrupted with Ctrl-C, which exits with status
+130. If the connection drops, ``el-globus copy`` keeps trying until it's back,
+with no time limit. Use the ID with
 ``el-globus status`` to see how it went, or ``el-globus cancel`` to stop it.
 
 Options

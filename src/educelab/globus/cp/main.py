@@ -80,6 +80,80 @@ def _print_progress(task_info):
     print(f"\r{line:<{cols}}", end="", flush=True)
 
 
+def _clear_progress():
+    """Blank the progress line so a log message can take its place."""
+    cols = shutil.get_terminal_size().columns
+    print(f"\r{'':<{cols}}\r", end="", flush=True)
+
+
+def _wait(tc, task_id, use_progress):
+    """Poll a transfer until it finishes, exiting 1 if it fails."""
+    logger = logging.getLogger(__name__)
+    was_inactive = False
+    while True:
+        try:
+            task_info = tc.get_task(task_id)
+        except REQUEST_ERRORS as e:
+            if use_progress:
+                _clear_progress()
+            logger.warning(f"error polling task status: {e.message}")
+            time.sleep(5)
+            continue
+
+        if task_info["status"] == "ACTIVE":
+            try:
+                task_events = tc.task_event_list(
+                    task_id, query_params={"filter": "is_error:1"}
+                )["DATA"]
+            except REQUEST_ERRORS as e:
+                logger.debug(f"error fetching task events: {e.message}")
+                task_events = []
+
+            if task_events:
+                if use_progress:
+                    print(flush=True)
+                logger.debug(task_events)
+                ev = task_events[0]
+                err_desc = ev.get("description", "unknown error")
+                err_path = ""
+                try:
+                    details = json.loads(ev.get("details", "{}"))
+                    path = details["context"][0].get("path")
+                    if path:
+                        err_path = f": '{path}'"
+                except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                    pass
+                logger.error(f"transfer failed. {err_desc}{err_path}")
+                try:
+                    tc.cancel_task(task_id)
+                except REQUEST_ERRORS:
+                    pass
+                sys.exit(1)
+
+        inactive = task_info["status"] == "INACTIVE"
+        if use_progress:
+            _print_progress(task_info)
+        elif inactive and not was_inactive:
+            logger.warning(
+                f"transfer paused (INACTIVE), check the Globus web app: {task_id}"
+            )
+        was_inactive = inactive
+
+        if task_info["status"] not in _UNFINISHED:
+            break
+
+        time.sleep(5)
+
+    if use_progress:
+        print(flush=True)
+    if task_info["status"] == "FAILED":
+        fatal = task_info.get("fatal_error") or {}
+        err_desc = fatal.get("description", "unknown error")
+        logger.error(f"transfer task failed: {err_desc}")
+        sys.exit(1)
+    logger.info("done.")
+
+
 def add_arguments(parser):
     parser.add_argument(
         "src",
@@ -316,67 +390,15 @@ def run(args, parser):
     # wait for completion
     logger.info("waiting for transfer to complete...")
     use_progress = sys.stdout.isatty() and not (args.quiet or args.parsable)
-    was_inactive = False
-    while True:
-        try:
-            task_info = tc.get_task(task_id)
-        except REQUEST_ERRORS as e:
-            logger.warning(f"error polling task status: {e.message}")
-            time.sleep(5)
-            continue
-
-        if task_info["status"] == "ACTIVE":
-            try:
-                task_events = tc.task_event_list(
-                    task_id, query_params={"filter": "is_error:1"}
-                )["DATA"]
-            except REQUEST_ERRORS as e:
-                logger.debug(f"error fetching task events: {e.message}")
-                task_events = []
-
-            if task_events:
-                if use_progress:
-                    print(flush=True)
-                logger.debug(task_events)
-                ev = task_events[0]
-                err_desc = ev.get("description", "unknown error")
-                err_path = ""
-                try:
-                    details = json.loads(ev.get("details", "{}"))
-                    path = details["context"][0].get("path")
-                    if path:
-                        err_path = f": '{path}'"
-                except (json.JSONDecodeError, KeyError, IndexError, TypeError):
-                    pass
-                logger.error(f"transfer failed. {err_desc}{err_path}")
-                try:
-                    tc.cancel_task(task_id)
-                except REQUEST_ERRORS:
-                    pass
-                sys.exit(1)
-
-        inactive = task_info["status"] == "INACTIVE"
+    try:
+        _wait(tc, task_id, use_progress)
+    except KeyboardInterrupt:
         if use_progress:
-            _print_progress(task_info)
-        elif inactive and not was_inactive:
-            logger.warning(
-                f"transfer paused (INACTIVE), check the Globus web app: {task_id}"
-            )
-        was_inactive = inactive
-
-        if task_info["status"] not in _UNFINISHED:
-            break
-
-        time.sleep(5)
-
-    if use_progress:
-        print(flush=True)
-    if task_info["status"] == "FAILED":
-        fatal = task_info.get("fatal_error") or {}
-        err_desc = fatal.get("description", "unknown error")
-        logger.error(f"transfer task failed: {err_desc}")
-        sys.exit(1)
-    logger.info("done.")
+            print(flush=True)
+        logger.warning(
+            f"stopped waiting, but the transfer continues on Globus (ID: {task_id})"
+        )
+        sys.exit(130)
 
 
 def main():

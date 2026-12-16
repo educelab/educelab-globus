@@ -105,7 +105,7 @@ def run_legacy(prog, hint, add_arguments, run):
 
 def run_command(run, args, parser):
     """Call a subcommand's ``run``, exiting 1 with a message on a config,
-    login or connection error."""
+    login or connection error, and 130 on Ctrl-C."""
     from educelab.globus.config import ConfigError
 
     try:
@@ -117,5 +117,7 @@ def run_command(run, args, parser):
         msg = f"Globus login failed: {e.message} (try 'el-globus login --force')"
     except globus_sdk.NetworkError as e:
         msg = f"could not reach Globus: {e.message}"
+    except KeyboardInterrupt:
+        sys.exit(130)
     logging.getLogger("educelab.globus").error(msg)
     sys.exit(1)
